@@ -17,6 +17,7 @@ import app.aaps.database.entities.TABLE_TEMPORARY_BASALS
 import app.aaps.database.entities.TABLE_THERAPY_EVENTS
 import app.aaps.database.entities.TABLE_TOTAL_DAILY_DOSES
 import app.aaps.database.entities.TABLE_USER_ENTRY
+import app.aaps.database.plannedtreatment.createPlannedTreatmentsTable
 
 /*
  * The database migrations, shared by every platform. The list itself is `databaseMigrations` at the
@@ -386,6 +387,13 @@ private val migration35to36 = object : Migration(35, 36) {
     }
 }
 
+private val migration36to37 = object : Migration(36, 37) {
+    override fun migrate(connection: SQLiteConnection) {
+        createPlannedTreatmentsTable(connection)
+        dropCustomIndexes(connection)
+    }
+}
+
 /** Every migration, in order. Passed to the Room builder by each platform. */
 internal val databaseMigrations: Array<Migration> = arrayOf(
     migration22to23,
@@ -402,4 +410,5 @@ internal val databaseMigrations: Array<Migration> = arrayOf(
     migration33to34,
     migration34to35,
     migration35to36,
+    migration36to37,
 )

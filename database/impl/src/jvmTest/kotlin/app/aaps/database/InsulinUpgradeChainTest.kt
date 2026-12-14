@@ -1,7 +1,6 @@
 package app.aaps.database
 
 import androidx.room.Room
-import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
 import app.aaps.database.di.databaseMigrations
@@ -12,11 +11,6 @@ import app.aaps.database.entities.embedments.InsulinConfiguration
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.runTest
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
-import java.io.File
 import kotlin.io.path.createTempDirectory
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -43,7 +37,7 @@ class InsulinUpgradeChainTest {
 
     @Test
     fun `a 3x client database keeps the DIA through every migration`() = runTest {
-        createV32Database {
+        createDatabaseFromSchema(path, version = 32) {
             // What a 3.4 AAPSClient stored for what it got from Nightscout: the profile's DIA, peak 0, no label
             execSQL(
                 "INSERT INTO `$TABLE_PROFILE_SWITCHES` (version, dateCreated, isValid, timestamp, utcOffset, basalBlocks, isfBlocks, icBlocks, " +
@@ -89,27 +83,6 @@ class InsulinUpgradeChainTest {
         assertThat(db.bolusDao.getAllBoluses().single().insulinConfiguration).isEqualTo(expected)
     }
 
-    /** The complete v32 schema from the file Room exported for it, with [rows] in it, at user_version 32. */
-    private fun createV32Database(rows: SQLiteConnection.() -> Unit) {
-        val schema = File(SCHEMA_32)
-        check(schema.exists()) { "No exported schema at ${schema.absolutePath}" }
-        val database = Json.parseToJsonElement(schema.readText()).jsonObject.getValue("database").jsonObject
-        check(database.getValue("version").jsonPrimitive.content == "32")
-        BundledSQLiteDriver().open(path).use { connection ->
-            database.getValue("entities").jsonArray.forEach { entity ->
-                val table = entity.jsonObject.getValue("tableName").jsonPrimitive.content
-                fun sql(statement: String) = statement.replace("\${TABLE_NAME}", table)
-                connection.execSQL(sql(entity.jsonObject.getValue("createSql").jsonPrimitive.content))
-                entity.jsonObject["indices"]?.jsonArray?.forEach { index ->
-                    connection.execSQL(sql(index.jsonObject.getValue("createSql").jsonPrimitive.content))
-                }
-            }
-            database.getValue("setupQueries").jsonArray.forEach { connection.execSQL(it.jsonPrimitive.content) }
-            connection.rows()
-            connection.execSQL("PRAGMA user_version = 32")
-        }
-    }
-
     private fun openWithAllMigrations(): AppDatabase =
         Room.databaseBuilder<AppDatabase>(name = path)
             .setDriver(BundledSQLiteDriver())
@@ -118,9 +91,6 @@ class InsulinUpgradeChainTest {
             .build()
 
     private companion object {
-
-        /** Room's export of the 3.4 schema, from this module's directory, where Gradle runs the tests. */
-        const val SCHEMA_32 = "src/androidDeviceTest/assets/app.aaps.database.AppDatabase/32.json"
 
         const val TIME = 1_700_000_000_000L
         const val NOVORAPID = "Novorapid"

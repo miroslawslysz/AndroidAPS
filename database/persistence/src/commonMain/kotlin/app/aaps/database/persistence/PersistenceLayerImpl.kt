@@ -13,6 +13,7 @@ import app.aaps.core.data.model.GlucoseUnit
 import app.aaps.core.data.model.HR
 import app.aaps.core.data.model.NE
 import app.aaps.core.data.model.PS
+import app.aaps.core.data.model.PT
 import app.aaps.core.data.model.RM
 import app.aaps.core.data.model.SC
 import app.aaps.core.data.model.SourceSensor
@@ -47,6 +48,7 @@ import app.aaps.database.entities.ExtendedBolus
 import app.aaps.database.entities.Food
 import app.aaps.database.entities.GlucoseValue
 import app.aaps.database.entities.HeartRate
+import app.aaps.database.entities.PlannedTreatment
 import app.aaps.database.entities.ProfileSwitch
 import app.aaps.database.entities.RunningMode
 import app.aaps.database.entities.StepsCount
@@ -56,6 +58,11 @@ import app.aaps.database.entities.TherapyEvent
 import app.aaps.database.entities.UserEntry
 import app.aaps.database.persistence.converters.fromDb
 import app.aaps.database.persistence.converters.toDb
+import app.aaps.database.plannedtreatment.getPlannedTreatment
+import app.aaps.database.plannedtreatment.getPlannedTreatments
+import app.aaps.database.plannedtreatment.insertPlannedTreatments
+import app.aaps.database.plannedtreatment.invalidatePlannedTreatment
+import app.aaps.database.plannedtreatment.updatePlannedTreatment
 import app.aaps.database.transactions.CancelCurrentTemporaryRunningModeIfAnyTransaction
 import app.aaps.database.transactions.CancelCurrentTemporaryTargetIfAnyTransaction
 import app.aaps.database.transactions.CancelProfileSwitchTransaction
@@ -197,6 +204,9 @@ class PersistenceLayerImpl(
             CA::class  -> repository.changesOfType<Carbs>()
                 .map { list -> list.map { it.fromDb() } }
 
+            PT::class  -> repository.changesOfType<PlannedTreatment>()
+                .map { list -> list.map { it.fromDb() } }
+
             BCR::class -> repository.changesOfType<BolusCalculatorResult>()
                 .map { list -> list.map { it.fromDb() } }
 
@@ -272,6 +282,31 @@ class PersistenceLayerImpl(
                 }.toSet()
             }
             .filter { it.isNotEmpty() }
+
+    // PT
+    override suspend fun insertPlannedTreatments(plans: List<PT>): List<PT> = withContext(aapsIoDispatcher) {
+        repository.insertPlannedTreatments(plans.map { it.toDb() }).map { it.fromDb() }
+    }
+
+    override suspend fun updatePlannedTreatment(plan: PT): Boolean = withContext(aapsIoDispatcher) {
+        repository.updatePlannedTreatment(plan.toDb()).also { updated ->
+            if (!updated) aapsLogger.warn(LTag.DATABASE, "Plan edit rejected: plan is missing, stale or no longer pending")
+        }
+    }
+
+    override suspend fun invalidatePlannedTreatment(planId: String, expectedRevision: Int): Boolean = withContext(aapsIoDispatcher) {
+        repository.invalidatePlannedTreatment(planId, expectedRevision).also { invalidated ->
+            if (!invalidated) aapsLogger.warn(LTag.DATABASE, "Plan deletion rejected: plan is missing, stale or no longer pending")
+        }
+    }
+
+    override suspend fun getPlannedTreatment(planId: String): PT? = withContext(aapsIoDispatcher) {
+        repository.getPlannedTreatment(planId)?.fromDb()
+    }
+
+    override suspend fun getPlannedTreatments(from: Long, until: Long, status: PT.Status?): List<PT> = withContext(aapsIoDispatcher) {
+        repository.getPlannedTreatments(from, until, status?.toDb()).map { it.fromDb() }
+    }
 
     // BS
     override suspend fun getNewestBolus(): BS? = withContext(aapsIoDispatcher) {

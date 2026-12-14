@@ -67,4 +67,5 @@ internal class DelegatedAppDatabase(val changes: MutableList<DBEntry>, private v
     val heartRateDao: HeartRateDao = DelegatedHeartRateDao(changes, database.heartRateDao)
     val stepsCountDao: StepsCountDao = DelegatedStepsCountDao(changes, database.stepsCountDao)
     val calibrationEntryDao: CalibrationEntryDao = DelegatedCalibrationEntryDao(changes, database.calibrationEntryDao)
+    val plannedTreatmentDao get() = database.plannedTreatmentDao
 }

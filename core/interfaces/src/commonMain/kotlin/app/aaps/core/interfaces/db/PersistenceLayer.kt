@@ -13,6 +13,7 @@ import app.aaps.core.data.model.GlucoseUnit
 import app.aaps.core.data.model.HR
 import app.aaps.core.data.model.NE
 import app.aaps.core.data.model.PS
+import app.aaps.core.data.model.PT
 import app.aaps.core.data.model.RM
 import app.aaps.core.data.model.SC
 import app.aaps.core.data.model.SourceSensor
@@ -118,6 +119,22 @@ interface PersistenceLayer {
      * Observers that cache DB-derived state (e.g. status lights) should subscribe and refresh.
      */
     val databaseClearedFlow: Flow<Unit>
+
+    // PT: observe changes with observeChanges(PT::class).
+    /** Insert a batch in one transaction. A duplicate plan ID fails the whole batch. */
+    suspend fun insertPlannedTreatments(plans: List<PT>): List<PT>
+
+    /** Edit a pending plan and advance its revision. Returns false if it is missing, stale or no longer pending. */
+    suspend fun updatePlannedTreatment(plan: PT): Boolean
+
+    /** Soft-delete a pending plan. Returns false if it is missing, stale or no longer pending. */
+    suspend fun invalidatePlannedTreatment(planId: String, expectedRevision: Int): Boolean
+
+    /** Look up by stable plan ID, including soft-deleted plans. */
+    suspend fun getPlannedTreatment(planId: String): PT?
+
+    /** Valid plans sorted by meal time, in the range `[from, until)` in epoch milliseconds. */
+    suspend fun getPlannedTreatments(from: Long, until: Long, status: PT.Status? = null): List<PT>
 
     // BS
     /**
