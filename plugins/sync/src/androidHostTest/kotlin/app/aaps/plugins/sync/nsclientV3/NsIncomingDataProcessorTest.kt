@@ -24,6 +24,7 @@ import app.aaps.core.nssdk.localmodel.treatment.NSEffectiveProfileSwitch
 import app.aaps.core.nssdk.localmodel.treatment.NSExtendedBolus
 import app.aaps.core.nssdk.localmodel.treatment.NSICfg
 import app.aaps.core.nssdk.localmodel.treatment.NSOfflineEvent
+import app.aaps.core.nssdk.localmodel.treatment.NSPlannedTreatment
 import app.aaps.core.nssdk.localmodel.treatment.NSProfileSwitch
 import app.aaps.core.nssdk.localmodel.treatment.NSTemporaryBasal
 import app.aaps.core.nssdk.localmodel.treatment.NSTemporaryTarget
@@ -44,10 +45,12 @@ import org.junit.jupiter.api.Test
 import org.mockito.Mock
 import org.mockito.kotlin.any
 import org.mockito.kotlin.argThat
+import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
 import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.verifyBlocking
+import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
 
 class NsIncomingDataProcessorTest : TestBaseWithProfile() {
@@ -85,8 +88,27 @@ class NsIncomingDataProcessorTest : TestBaseWithProfile() {
             profileStoreProvider = { profileStoreProvider() },
             notificationManager = notificationManager,
             nsClientRepository = nsClientRepository,
-            rh = baseText
+            rh = baseText,
+            plannedTreatmentSync = mock()
         )
+    }
+
+    @Test
+    fun `unsigned future plans are not stored and do not move the first load cursor`() {
+        val plan = NSPlannedTreatment(
+            date = now + T.mins(30).msecs(),
+            planId = "00000000-0000-4000-8000-000000000001",
+            plannedCarbs = 25,
+            plannedInsulin = 1.0,
+            insulinMinutesBefore = 10,
+            mealAlarm = false,
+            status = NSPlannedTreatment.Status.PLANNED,
+            revision = 1
+        )
+
+        assertFalse(processor.processTreatments(listOf(plan), doFullSync = true, advanceInitialLoadCursor = true))
+        verifyNoInteractions(storeDataForDb)
+        verify(nsClient, never()).updateLatestTreatmentReceivedIfNewer(any())
     }
 
     @Test

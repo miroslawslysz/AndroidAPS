@@ -5,11 +5,14 @@ import app.aaps.core.nssdk.exceptions.InvalidFormatNightscoutException
 import app.aaps.core.nssdk.localmodel.entry.Direction
 import app.aaps.core.nssdk.localmodel.entry.NSSgvV3
 import app.aaps.core.nssdk.localmodel.entry.NsUnits
+import app.aaps.core.nssdk.localmodel.treatment.NSPlannedTreatment
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import org.junit.jupiter.api.AfterEach
@@ -87,6 +90,45 @@ class NsSdkResponseContractTest {
             assertThat(response.values.map { it.identifier }).containsExactly("before", "after").inOrder()
             assertThat(response.unreadable).hasSize(1)
             assertThat(response.unreadable.single()).contains("\"bad\"")
+        }
+    }
+
+    @Test
+    fun `both treatment reads keep future meal dates and plan tombstones`() = runTest {
+        enqueuePage(
+            """{"identifier":"forward-plan","date":4102444800000,"eventType":"planned_treatment",
+                "plan_id":"00000000-0000-4000-8000-000000000001","planned_carbs":45,"planned_insulin":0,
+                "insulin_minutes_before":10,"meal_alarm":false,"status":"PLANNED","revision":2,
+                "isValid":false}""",
+            times = 2
+        )
+
+        for (response in listOf(client.getPlannedTreatments(null, 100), client.getTreatmentsModifiedSince(0, 100))) {
+            val plan = response.values.single() as NSPlannedTreatment
+            assertThat(plan.date).isEqualTo(4_102_444_800_000L)
+            assertThat(plan.isValid).isFalse()
+            assertThat(plan.revision).isEqualTo(2)
+        }
+    }
+
+    @Test
+    fun `retrying a signed plan uses PUT at the same identifier and never sends actual treatment fields`() = runTest {
+        val id = "00000000-0000-4000-8000-000000000001"
+        val plan = NSPlannedTreatment(
+            date = 4_102_444_800_000L, planId = id, plannedCarbs = 40, plannedInsulin = 2.0,
+            insulinMinutesBefore = 10, mealAlarm = false, status = NSPlannedTreatment.Status.PLANNED,
+            revision = 2, isValid = false, mealTimestamp = 4_102_445_000_000L, mealUtcOffset = 0, signature = "test-signature"
+        )
+        for (code in listOf(201, 200)) {
+            server.enqueue(MockResponse.Builder().code(code).build())
+            client.putPlannedTreatment(plan)
+            val request = server.takeRequest()
+            assertThat(request.method).isEqualTo("PUT")
+            assertThat(request.target).isEqualTo("/api/v3/treatments/$id")
+            val fields = Json.parseToJsonElement(checkNotNull(request.body).utf8()).jsonObject
+            assertThat(fields["planned_meal_timestamp"]).isEqualTo(JsonPrimitive(plan.mealTimestamp))
+            assertThat(fields["plan_deleted"]).isEqualTo(JsonPrimitive(true))
+            assertThat(fields.keys).containsNoneOf("carbs", "insulin", "isValid")
         }
     }
 

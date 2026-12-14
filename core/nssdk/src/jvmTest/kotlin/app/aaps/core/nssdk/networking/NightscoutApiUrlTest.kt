@@ -66,7 +66,7 @@ class NightscoutApiUrlTest {
     @Test
     fun `treatments keep their dollar operators and static parts`() = runTest {
         assertThat(pathOf { api.getTreatmentsNewerThan("2024-01-01T00:00:00.000Z", 250) })
-            .isEqualTo("/api/v3/treatments?sort=created_at&created_at\$gt=2024-01-01T00:00:00.000Z&limit=250")
+            .isEqualTo("/api/v3/treatments?sort=created_at&created_at\$gt=2024-01-01T00:00:00.000Z&limit=250&eventType\$ne=planned_treatment")
 
         assertThat(pathOf { api.getTreatmentsModifiedSince(1700000000000, 250) })
             .isEqualTo("/api/v3/treatments/history/1700000000000?limit=250")

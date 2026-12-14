@@ -36,6 +36,7 @@ enum class EventType(val text: String) {
     @SerialName("Temp Basal") TEMPORARY_BASAL("Temp Basal"),
     @SerialName("Temp Basal Start") TEMPORARY_BASAL_START("Temp Basal Start"),
     @SerialName("Temp Basal End") TEMPORARY_BASAL_END("Temp Basal End"),
+    @SerialName("planned_treatment") PLANNED_TREATMENT("planned_treatment"),
 
     @SerialName("") ERROR(""),
     @SerialName("<none>") NONE("<none>");

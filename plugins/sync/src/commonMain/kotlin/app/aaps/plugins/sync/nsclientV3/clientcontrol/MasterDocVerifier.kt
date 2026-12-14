@@ -77,7 +77,7 @@ class MasterDocVerifier(
     }
 
     /** The key, if it was given for the Nightscout this phone uses now. Another address means another master. */
-    private fun keyForThisNightscout(): String? {
+    internal fun keyForThisNightscout(): String? {
         val key = preferences.get(StringNonKey.NsClientControlMasterSigningKey)
         if (key.isEmpty()) return null
         val url = nsClientBaseUrl(preferences.get(StringKey.NsClientUrl))

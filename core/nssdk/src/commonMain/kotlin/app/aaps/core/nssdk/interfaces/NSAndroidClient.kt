@@ -9,6 +9,7 @@ import app.aaps.core.nssdk.localmodel.entry.NSSgvV3
 import app.aaps.core.nssdk.localmodel.food.NSFood
 import app.aaps.core.nssdk.localmodel.treatment.CreateUpdateResponse
 import app.aaps.core.nssdk.localmodel.treatment.NSTreatment
+import app.aaps.core.nssdk.localmodel.treatment.NSPlannedTreatment
 import app.aaps.core.nssdk.remotemodel.LastModified
 import kotlinx.serialization.json.JsonObject
 
@@ -41,6 +42,9 @@ interface NSAndroidClient {
 
     suspend fun getTreatmentsNewerThan(createdAt: String, limit: Int): ReadResponse<List<NSTreatment>>
     suspend fun getTreatmentsModifiedSince(from: Long, limit: Int): ReadResponse<List<NSTreatment>>
+    suspend fun getPlannedTreatments(afterPlanId: String?, limit: Int): ReadResponse<List<NSTreatment>>
+    suspend fun getPlannedTreatmentByPlanId(planId: String): NSPlannedTreatment?
+    suspend fun putPlannedTreatment(plan: NSPlannedTreatment)
 
     suspend fun createDeviceStatus(nsDeviceStatus: NSDeviceStatus): CreateUpdateResponse
     /** Device statuses the server stored or changed after [from], oldest change first, at most [limit] of them */

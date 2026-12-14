@@ -29,6 +29,9 @@ fun FailureReason.failText(): TextRef = when (this) {
     FailureReason.NoAction           -> CoreUiStrings.no_action_selected
     FailureReason.NoPendingBolus     -> CoreUiStrings.clientcontrol_fail_no_pending_bolus
     FailureReason.BolusComputeFailed -> CoreUiStrings.clientcontrol_fail_bolus_compute
+    FailureReason.InvalidPlan        -> CoreUiStrings.clientcontrol_fail_invalid_plan
+    FailureReason.PlanAlreadyStarted -> CoreUiStrings.clientcontrol_fail_plan_already_started
+    FailureReason.PlanChanged        -> CoreUiStrings.clientcontrol_fail_plan_changed
     FailureReason.Internal           -> CoreUiStrings.clientcontrol_fail_internal
     FailureReason.Unknown            -> CoreUiStrings.clientcontrol_fail_unknown
 }

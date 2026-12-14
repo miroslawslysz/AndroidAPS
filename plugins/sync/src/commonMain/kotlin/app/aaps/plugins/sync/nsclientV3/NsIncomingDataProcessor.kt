@@ -36,6 +36,7 @@ import app.aaps.core.nssdk.localmodel.treatment.NSCarbs
 import app.aaps.core.nssdk.localmodel.treatment.NSEffectiveProfileSwitch
 import app.aaps.core.nssdk.localmodel.treatment.NSExtendedBolus
 import app.aaps.core.nssdk.localmodel.treatment.NSOfflineEvent
+import app.aaps.core.nssdk.localmodel.treatment.NSPlannedTreatment
 import app.aaps.core.nssdk.localmodel.treatment.NSProfileSwitch
 import app.aaps.core.nssdk.localmodel.treatment.NSTemporaryBasal
 import app.aaps.core.nssdk.localmodel.treatment.NSTemporaryTarget
@@ -55,6 +56,7 @@ import app.aaps.plugins.sync.nsclientV3.extensions.toRunningMode
 import app.aaps.plugins.sync.nsclientV3.extensions.toTemporaryBasal
 import app.aaps.plugins.sync.nsclientV3.extensions.toTemporaryTarget
 import app.aaps.plugins.sync.nsclientV3.extensions.toTherapyEvent
+import app.aaps.plugins.sync.nsclientV3.plannedtreatment.PlannedTreatmentSync
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -76,8 +78,11 @@ class NsIncomingDataProcessor(
     private val profileStoreProvider: () -> ProfileStore,
     private val notificationManager: NotificationManager,
     private val nsClientRepository: NSClientRepository,
-    private val rh: TextResolver
+    private val rh: TextResolver,
+    private val plannedTreatmentSync: PlannedTreatmentSync
 ) {
+
+    suspend fun processPlannedTreatment(treatment: NSPlannedTreatment) = plannedTreatmentSync.receive(listOf(treatment))
 
     /**
      * Insulin to stamp on an incoming record that carries none — uploaded by an older AAPS or by a non-AAPS
@@ -199,9 +204,11 @@ class NsIncomingDataProcessor(
             for (treatment in treatments) {
                 aapsLogger.debug(LTag.NSCLIENT, "Received NS treatment: $treatment")
                 val date = treatment.date ?: continue
-                if (date > latestDateInReceivedData) latestDateInReceivedData = date
+                if (treatment !is NSPlannedTreatment && date > latestDateInReceivedData) latestDateInReceivedData = date
 
                 when (treatment) {
+                    is NSPlannedTreatment       -> Unit
+
                     is NSBolus                  ->
                         if (preferences.get(BooleanKey.NsClientAcceptInsulin) || config.AAPSCLIENT || doFullSync)
                             storeDataForDb.addToBoluses(treatment.toBolus(fallbackICfg()))

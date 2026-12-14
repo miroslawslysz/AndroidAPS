@@ -8,6 +8,7 @@ import app.aaps.core.nssdk.localmodel.treatment.NSCarbs
 import app.aaps.core.nssdk.localmodel.treatment.NSEffectiveProfileSwitch
 import app.aaps.core.nssdk.localmodel.treatment.NSExtendedBolus
 import app.aaps.core.nssdk.localmodel.treatment.NSOfflineEvent
+import app.aaps.core.nssdk.localmodel.treatment.NSPlannedTreatment
 import app.aaps.core.nssdk.localmodel.treatment.NSProfileSwitch
 import app.aaps.core.nssdk.localmodel.treatment.NSTemporaryBasal
 import app.aaps.core.nssdk.localmodel.treatment.NSTemporaryTarget
@@ -31,6 +32,8 @@ fun String.toNSTreatment(): NSTreatment? =
     nsSdkJson.decodeFromString(RemoteTreatment.serializer(), this).toTreatment()
 
 internal fun RemoteTreatment.toTreatment(): NSTreatment? {
+    if (eventType == EventType.PLANNED_TREATMENT) return toPlannedTreatment()
+
     val treatmentTimestamp = timestamp()
     when {
         insulin != null && insulin > 0                                     ->
@@ -396,6 +399,8 @@ internal fun RemoteTreatment.toTreatment(): NSTreatment? {
 
 internal fun NSTreatment.toRemoteTreatment(): RemoteTreatment? =
     when (this) {
+        is NSPlannedTreatment       -> toRemotePlan()
+
         is NSBolus                  -> RemoteTreatment(
             date = date,
             device = device,

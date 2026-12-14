@@ -1,5 +1,6 @@
 package app.aaps.core.interfaces.clientcontrol
 
+import app.aaps.core.data.model.PT
 import app.aaps.core.interfaces.alerts.EatReminderAction
 import app.aaps.core.interfaces.bolus.BatchAction
 import app.aaps.core.interfaces.bolus.MasterActionExecutor
@@ -97,6 +98,10 @@ interface ClientControlActionDispatcher {
 
         /** Stop or extend the master's "time to eat" timer. */
         data class EatReminderControl(val action: EatReminderAction) : Command
+
+        data class CreatePlans(val plans: List<PT>) : Command
+        data class EditPlan(val plan: PT) : Command
+        data class DeletePlan(val planId: String, val expectedRevision: Int) : Command
     }
 
     companion object {

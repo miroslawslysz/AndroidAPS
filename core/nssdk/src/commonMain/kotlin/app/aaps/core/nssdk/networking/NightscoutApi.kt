@@ -151,6 +151,7 @@ internal class NightscoutApi(
             encodedParameters.append("sort", "created_at")
             encodedParameters.append("created_at\$gt", createdAt)
             encodedParameters.append("limit", limit.toString())
+            encodedParameters.append("eventType\$ne", "planned_treatment")
         }
     }
 
@@ -159,6 +160,23 @@ internal class NightscoutApi(
             encodedParameters.append("limit", limit.toString())
         }
     }
+
+    suspend fun getPlannedTreatments(afterPlanId: String?, limit: Int, planId: String? = null) =
+        call(HttpMethod.Get, treatmentListSerializer) {
+            nsUrl("v3", "treatments") {
+                encodedParameters.append("eventType", "planned_treatment")
+                if (afterPlanId != null) encodedParameters.append("plan_id\$gt", afterPlanId)
+                if (planId != null) encodedParameters.append("plan_id", planId)
+                encodedParameters.append("sort", "plan_id")
+                encodedParameters.append("limit", limit.toString())
+            }
+        }
+
+    suspend fun putPlannedTreatment(identifier: String, plan: RemoteTreatment) =
+        call(HttpMethod.Put, RemoteCreateUpdateResponse.serializer()) {
+            nsUrl("v3", "treatments", identifier)
+            jsonBody(plan)
+        }
 
     suspend fun createTreatment(remoteTreatment: RemoteTreatment) =
         call(HttpMethod.Post, RemoteCreateUpdateResponse.serializer()) {

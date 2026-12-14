@@ -1,5 +1,7 @@
 package app.aaps.plugins.sync.nsclientV3.clientcontrol
 
+import app.aaps.core.data.model.PT
+
 import app.aaps.core.data.ue.Sources
 import app.aaps.core.data.ui.ConfirmationLine
 import app.aaps.core.data.ui.ConfirmationRole
@@ -9,6 +11,8 @@ import app.aaps.core.interfaces.bolus.MasterActionExecutor
 import app.aaps.core.interfaces.bolus.RemoteCaller
 import app.aaps.core.interfaces.clientcontrol.FailureReason
 import app.aaps.core.interfaces.configuration.Config
+import app.aaps.core.interfaces.constraints.Constraint
+import app.aaps.core.interfaces.constraints.ConstraintsChecker
 import app.aaps.core.interfaces.db.PersistenceLayer
 import app.aaps.core.interfaces.logging.AAPSLogger
 import app.aaps.core.interfaces.logging.LTag
@@ -41,6 +45,8 @@ import app.aaps.core.nssdk.localmodel.clientcontrol.PongPayload
 import app.aaps.core.nssdk.localmodel.clientcontrol.BatchActionDto
 import app.aaps.core.nssdk.localmodel.clientcontrol.BolusPreview
 import app.aaps.core.nssdk.localmodel.clientcontrol.ClientControlMessage
+import app.aaps.core.nssdk.localmodel.clientcontrol.PlannedTreatmentChange
+import app.aaps.plugins.sync.nsclientV3.plannedtreatment.PlannedTreatmentCommandHandler
 import app.aaps.core.nssdk.localmodel.clientcontrol.ClientState
 import app.aaps.core.nssdk.localmodel.clientcontrol.KeyExchangeEnvelope
 import app.aaps.core.nssdk.localmodel.clientcontrol.PrefEntry
@@ -96,6 +102,7 @@ internal class ClientControlReceiverTest {
     @Mock private lateinit var uel: UserEntryLogger
     @Mock private lateinit var runningConfigurationPublisher: RunningConfigurationPublisher
     @Mock private lateinit var persistenceLayer: PersistenceLayer
+    @Mock private lateinit var constraints: ConstraintsChecker
     @Mock private lateinit var masterActionExecutor: MasterActionExecutor
     @Mock private lateinit var notificationManager: NotificationManager
     @Mock private lateinit var config: Config
@@ -192,7 +199,8 @@ internal class ClientControlReceiverTest {
             appScope,
             clientTokens,
             masterSigningKey,
-            eatReminder
+            eatReminder,
+            PlannedTreatmentCommandHandler(persistenceLayer, constraints, aapsLogger)
         )
     }
 
@@ -1200,6 +1208,84 @@ internal class ClientControlReceiverTest {
 
     private val bolusAction = BatchActionDto(type = BatchActionDto.TYPE_BOLUS, insulin = 1.5)
     private val tempTargetAction = BatchActionDto(type = BatchActionDto.TYPE_TEMP_TARGET, reason = "EATING_SOON", lowMgdl = 90.0, highMgdl = 90.0, durationMinutes = 30)
+
+    @Test
+    fun signedPlanDeleteRequiresBolusPermission() = runTest {
+        whenever(config.APS).thenReturn(true)
+        val (clientId, secret) = activeClient(ClientRole.ReadOnly)
+        val acks = captureAcks(clientId)
+
+        sendPlanDelete(clientId, secret)
+
+        assertThat(acks.last().reason).isEqualTo(FailureReason.NotAllowedForRole.name)
+        verify(persistenceLayer, never()).invalidatePlannedTreatment(any(), any())
+    }
+
+    @Test
+    fun authorizedPlanDeleteUsesTheExpectedRevision() = runTest {
+        whenever(config.APS).thenReturn(true)
+        whenever(persistenceLayer.invalidatePlannedTreatment(PLAN_ID, 2)).thenReturn(true)
+        val (clientId, secret) = activeClient(ClientRole.MealAssistant)
+        val acks = captureAcks(clientId)
+
+        sendPlanDelete(clientId, secret)
+        sendPlanDelete(clientId, secret)
+
+        assertThat(acks.last().status.name).isEqualTo("Ok")
+        verify(persistenceLayer).invalidatePlannedTreatment(PLAN_ID, 2)
+    }
+
+    @Test
+    fun signedCaregiverCanCreateAndEditAPlan() = runTest {
+        whenever(config.APS).thenReturn(true)
+        whenever(constraints.applyCarbsConstraints(any())).thenAnswer { it.getArgument<Constraint<Int>>(0) }
+        val meal = PlannedTreatmentChange.Meal(PLAN_ID, now + 3_600_000L, 0, 20, 0.0, 10, false)
+        val created = PT(meal.mealTimestamp, 20, 0.0, planId = PLAN_ID, utcOffset = 0)
+        val edited = created.copy(plannedCarbs = 30)
+        whenever(persistenceLayer.insertNewPlannedTreatments(listOf(created))).thenReturn(true)
+        whenever(persistenceLayer.updatePlannedTreatment(edited)).thenReturn(true)
+        val (clientId, secret) = activeClient(ClientRole.MealAssistant)
+        val acks = captureAcks(clientId)
+
+        sendPlanChange(clientId, secret, PlannedTreatmentChange.Create(listOf(meal)))
+        assertThat(acks.last().status.name).isEqualTo("Ok")
+        sendPlanChange(clientId, secret, PlannedTreatmentChange.Edit(meal.copy(plannedCarbs = 30), 1), counter = 6L)
+        assertThat(acks.last().status.name).isEqualTo("Ok")
+
+        verify(persistenceLayer).insertNewPlannedTreatments(listOf(created))
+        verify(persistenceLayer).updatePlannedTreatment(edited)
+    }
+
+    @Test
+    fun authorizedPlanEditIsRefusedAfterExecutionStarts() = runTest {
+        whenever(config.APS).thenReturn(true)
+        whenever(constraints.applyCarbsConstraints(any())).thenAnswer { it.getArgument<Constraint<Int>>(0) }
+        val meal = PlannedTreatmentChange.Meal(PLAN_ID, now + 3_600_000L, 0, 20, 0.0, 10, false)
+        val edit = PT(meal.mealTimestamp, 20, 0.0, planId = PLAN_ID, utcOffset = 0, revision = 2)
+        whenever(persistenceLayer.updatePlannedTreatment(edit)).thenReturn(false)
+        whenever(persistenceLayer.getPlannedTreatment(PLAN_ID)).thenReturn(
+            PT(now, 0, 1.0, planId = PLAN_ID, status = PT.Status.EXECUTING, revision = 3)
+        )
+        val (clientId, secret) = activeClient(ClientRole.MealAssistant)
+        val acks = captureAcks(clientId)
+
+        sendPlanChange(clientId, secret, PlannedTreatmentChange.Edit(meal, 2))
+
+        assertThat(acks.last().reason).isEqualTo(FailureReason.PlanAlreadyStarted.name)
+        verify(persistenceLayer).requestPlannedTreatmentPublication(PLAN_ID)
+    }
+
+    private suspend fun sendPlanDelete(clientId: String, secret: ByteArray) =
+        sendPlanChange(clientId, secret, PlannedTreatmentChange.Delete(PLAN_ID, 2))
+
+    private suspend fun sendPlanChange(clientId: String, secret: ByteArray, change: PlannedTreatmentChange, counter: Long = 5L) {
+        sut.onSettingsDocChanged(
+            "${ClientControlPublisher.IDENTIFIER_CMD_PREFIX}planned_treatment_change_$clientId",
+            wrap(envelope(clientId, secret, message = ClientControlMessage.PlanChange(change), counter = counter, wantsAck = true))
+        )
+    }
+
+    private val PLAN_ID = "00000000-0000-4000-8000-000000000001"
 
     @Test
     fun readOnlyClientIsRefusedABolusCommitWithNotAllowedForRole() = runTest {

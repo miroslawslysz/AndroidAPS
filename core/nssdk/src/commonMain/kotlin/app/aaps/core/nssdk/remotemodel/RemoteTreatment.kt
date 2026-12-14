@@ -9,6 +9,7 @@ import kotlinx.datetime.atStartOfDayIn
 import kotlinx.datetime.toInstant
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonElement
 
 /*
 * Depending on the type, different other fields are present.
@@ -104,7 +105,22 @@ internal data class RemoteTreatment(
     @SerialName("extendedEmulated") var extendedEmulated: RemoteTreatment? = null,  // Gson of emulated EB
     @SerialName("timeshift") val timeshift: Long? = null,                   // integer "Profile Switch"
     @SerialName("percentage") val percentage: Int? = null,                 // integer "Profile Switch"
-    @SerialName("isBasalInsulin") val isBasalInsulin: Boolean? = null      // boolean "Bolus"
+    @SerialName("isBasalInsulin") val isBasalInsulin: Boolean? = null,     // boolean "Bolus"
+    @SerialName("plan_id") val planId: String? = null,
+    @SerialName("planned_carbs") val plannedCarbs: Int? = null,
+    @SerialName("planned_insulin") val plannedInsulin: Double? = null,
+    @SerialName("insulin_minutes_before") val insulinMinutesBefore: Int? = null,
+    @SerialName("meal_alarm") val mealAlarm: Boolean? = null,
+    @SerialName("status") val planStatus: JsonElement? = null,
+    @SerialName("revision") val planRevision: JsonElement? = null,
+    @SerialName("executed_bolus_id") val executedBolusId: String? = null,
+    @SerialName("executed_carbs_id") val executedCarbsId: String? = null,
+    @SerialName("status_reason") val planStatusReason: String? = null,
+    @SerialName("executed_at") val planExecutedAt: Long? = null,
+    @SerialName("planned_meal_timestamp") val planMealTimestamp: Long? = null,
+    @SerialName("planned_meal_utc_offset") val planMealUtcOffset: Long? = null,
+    @SerialName("plan_signature") val planSignature: String? = null,
+    @SerialName("plan_deleted") val planDeleted: Boolean? = null
 ) {
 
     /**

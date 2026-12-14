@@ -1,5 +1,8 @@
 package app.aaps.plugins.sync.nsclientV3.ws
 
+import app.aaps.core.nssdk.localmodel.treatment.EventType
+import app.aaps.core.nssdk.localmodel.treatment.NSPlannedTreatment
+
 import app.aaps.core.interfaces.configuration.Config
 import app.aaps.core.interfaces.logging.AAPSLogger
 import app.aaps.core.interfaces.logging.LTag
@@ -101,6 +104,13 @@ class NsFrameHandler(
         // mark, and `OrphanDetector.onSettingsDoc` reads 0 as "no timestamp, skip the race guard",
         // which is how one malformed frame could declare a freshly paired client an orphan.
         val srvModified = doc.long("srvModified") ?: return drop(collection, raw)
+
+        if (collection == "treatments" && doc.str("eventType") == EventType.PLANNED_TREATMENT.text) {
+            decode(collection, raw) { docString.toNSTreatment() as? NSPlannedTreatment }?.let {
+                appScope.launch { nsIncomingDataProcessor().processPlannedTreatment(it) }
+            }
+            return
+        }
 
         // The high-water mark must not move until the catch-up round after a (re)connect has
         // finished, or the next load asks for "modified since (just moved pointer)" and skips the

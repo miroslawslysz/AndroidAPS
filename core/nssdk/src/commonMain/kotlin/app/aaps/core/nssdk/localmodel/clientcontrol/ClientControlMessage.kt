@@ -195,6 +195,10 @@ sealed class ClientControlMessage {
     data class EatReminderControl(
         val action: String
     ) : ClientControlMessage()
+
+    @Serializable
+    @SerialName("planned_treatment_change")
+    data class PlanChange(val change: PlannedTreatmentChange) : ClientControlMessage()
 }
 
 /** One synced preference on the wire: its value (serialized as a string) and edit timestamp. */

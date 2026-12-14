@@ -26,6 +26,8 @@ import app.aaps.core.nssdk.localmodel.clientcontrol.AckPhase
 import app.aaps.core.nssdk.localmodel.clientcontrol.AckStatus
 import app.aaps.core.nssdk.localmodel.clientcontrol.BolusPreview
 import app.aaps.core.nssdk.localmodel.clientcontrol.ClientControlMessage
+import app.aaps.core.nssdk.localmodel.clientcontrol.PlannedTreatmentChange
+import app.aaps.plugins.sync.nsclientV3.plannedtreatment.toPlanChangeMeal
 import app.aaps.core.nssdk.localmodel.clientcontrol.PongPayload
 import app.aaps.core.nssdk.localmodel.clientcontrol.PrefEntry
 import app.aaps.core.nssdk.localmodel.clientcontrol.ProgressEnvelope
@@ -382,6 +384,9 @@ class ClientControlRoundTrip(
 
                 is ClientControlActionDispatcher.Command.BatchPrepare   -> ClientControlMessage.BatchPrepare(command.actions.map { it.toDto() })
                 is ClientControlActionDispatcher.Command.EatReminderControl -> ClientControlMessage.EatReminderControl(command.action.name)
+                is ClientControlActionDispatcher.Command.CreatePlans -> ClientControlMessage.PlanChange(PlannedTreatmentChange.Create(command.plans.map { it.toPlanChangeMeal() }))
+                is ClientControlActionDispatcher.Command.EditPlan -> ClientControlMessage.PlanChange(PlannedTreatmentChange.Edit(command.plan.toPlanChangeMeal(), command.plan.revision))
+                is ClientControlActionDispatcher.Command.DeletePlan -> ClientControlMessage.PlanChange(PlannedTreatmentChange.Delete(command.planId, command.expectedRevision))
             }
             // A pump-direct commit waits the longer window (the master blocks on the pump); everything else is fast-or-never.
             val ttl = if (command is ClientControlActionDispatcher.Command.BolusCommit && command.pumpDirect) PUMP_ROUND_TRIP_TTL_MS else ROUND_TRIP_TTL_MS

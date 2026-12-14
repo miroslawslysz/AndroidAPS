@@ -17,6 +17,8 @@ import app.aaps.core.nssdk.localmodel.entry.NSSgvV3
 import app.aaps.core.nssdk.localmodel.food.NSFood
 import app.aaps.core.nssdk.localmodel.treatment.CreateUpdateResponse
 import app.aaps.core.nssdk.localmodel.treatment.NSTreatment
+import app.aaps.core.nssdk.localmodel.treatment.NSPlannedTreatment
+import app.aaps.core.nssdk.localmodel.treatment.EventType
 import app.aaps.core.nssdk.mapper.toCalibrationMbg
 import app.aaps.core.nssdk.mapper.toLocal
 import app.aaps.core.nssdk.mapper.toNSDeviceStatus
@@ -348,11 +350,20 @@ class NSAndroidClientImpl(
     private fun NsHttpResponse<NSResponse<List<WireRow<RemoteTreatment>>>>.readTreatments(lastServerModified: Long?): NSAndroidClient.ReadResponse<List<NSTreatment>> {
         if (bodyText.isEmpty()) return NSAndroidClient.ReadResponse(code = code, lastServerModified = lastServerModified, values = emptyList())
         val rows = (body() ?: throw InvalidFormatNightscoutException("Invalid Nightscout treatments response (HTTP $code)")).result.orEmpty()
+        val values = mutableListOf<NSTreatment>()
+        val unreadable = mutableListOf<String>()
+        for (row in rows) {
+            row.error?.let(unreadable::add)
+            val remote = row.value ?: continue
+            val treatment = remote.toTreatment()
+            if (treatment != null) values.add(treatment)
+            else if (remote.eventType == EventType.PLANNED_TREATMENT) unreadable.add("Invalid planned treatment ${remote.identifier}")
+        }
         return NSAndroidClient.ReadResponse(
             code = code,
             lastServerModified = lastServerModified,
-            values = rows.mapNotNull { it.value?.toTreatment() },
-            unreadable = rows.mapNotNull { it.error }
+            values = values,
+            unreadable = unreadable
         )
     }
 
@@ -376,6 +387,31 @@ class NSAndroidClientImpl(
             throw InvalidParameterNightscoutException(response.errorBody() ?: response.message())
         else
             throw UnsuccessfulNightscoutException("Unsuccessful")
+    }
+
+    override suspend fun getPlannedTreatments(afterPlanId: String?, limit: Int): NSAndroidClient.ReadResponse<List<NSTreatment>> = callWrapper(dispatcher) {
+        val response = api.getPlannedTreatments(afterPlanId, limit)
+        if (!response.isSuccessful) throw UnsuccessfulNightscoutException("Plan search failed: HTTP ${response.code}")
+        response.readTreatments(lastServerModified = null)
+    }
+
+    override suspend fun getPlannedTreatmentByPlanId(planId: String): NSPlannedTreatment? = callWrapper(dispatcher) {
+        val response = api.getPlannedTreatments(afterPlanId = null, limit = 2, planId = planId)
+        if (!response.isSuccessful) throw UnsuccessfulNightscoutException("Plan lookup failed: HTTP ${response.code}")
+        val page = response.readTreatments(lastServerModified = null)
+        if (page.unreadable.isNotEmpty() || page.values.size > 1)
+            throw InvalidFormatNightscoutException("Expected at most one readable Nightscout document for this plan")
+        val treatment = page.values.singleOrNull() ?: return@callWrapper null
+        (treatment as? NSPlannedTreatment)?.takeIf { it.planId == planId && it.identifier == planId }
+            ?: throw InvalidFormatNightscoutException("Plan lookup returned an unexpected identifier")
+    }
+
+    override suspend fun putPlannedTreatment(plan: NSPlannedTreatment) = callWrapper(dispatcher) {
+        if (plan.signature == null) throw InvalidFormatNightscoutException("Cannot upload an unsigned planned treatment")
+        val remote = plan.toRemoteTreatment() ?: throw InvalidFormatNightscoutException("Invalid planned treatment")
+        remote.app = "AAPS"
+        val response = api.putPlannedTreatment(plan.planId, remote)
+        if (!response.isSuccessful) throw UnsuccessfulNightscoutException("Plan upload failed: HTTP ${response.code}")
     }
 
     override suspend fun getDeviceStatusModifiedSince(from: Long, limit: Int): List<NSDeviceStatus> = callWrapper(dispatcher) {

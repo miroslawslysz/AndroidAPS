@@ -124,6 +124,9 @@ interface PersistenceLayer {
     /** Insert a batch in one transaction. A duplicate plan ID fails the whole batch. */
     suspend fun insertPlannedTreatments(plans: List<PT>): List<PT>
 
+    /** Insert only if all IDs are new, or report success for a retry of the same batch. */
+    suspend fun insertNewPlannedTreatments(plans: List<PT>): Boolean
+
     /** Edit a pending plan and advance its revision. Returns false if it is missing, stale or no longer pending. */
     suspend fun updatePlannedTreatment(plan: PT): Boolean
 
@@ -135,6 +138,14 @@ interface PersistenceLayer {
 
     /** Valid plans sorted by meal time, in the range `[from, until)` in epoch milliseconds. */
     suspend fun getPlannedTreatments(from: Long, until: Long, status: PT.Status? = null): List<PT>
+
+    suspend fun getPlannedTreatmentsForUpload(limit: Int): List<PT>
+    suspend fun markPlannedTreatmentPublished(planId: String, revision: Int)
+    suspend fun resetPlannedTreatmentPublication()
+    suspend fun requestPlannedTreatmentPublication(planId: String)
+
+    /** Client-only: apply a verified master snapshot if its revision is newer. */
+    suspend fun storePlannedTreatmentSnapshot(plan: PT): Boolean
 
     // BS
     /**

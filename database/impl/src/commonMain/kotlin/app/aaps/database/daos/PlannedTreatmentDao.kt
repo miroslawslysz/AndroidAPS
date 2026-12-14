@@ -25,4 +25,19 @@ internal interface PlannedTreatmentDao {
            AND (:status IS NULL OR status = :status) ORDER BY timestamp, id"""
     )
     suspend fun getBetween(from: Long, until: Long, status: PlannedTreatment.Status?): List<PlannedTreatment>
+
+    @Query("SELECT * FROM $TABLE_PLANNED_TREATMENTS WHERE publishedRevision < revision ORDER BY id LIMIT :limit")
+    suspend fun forUpload(limit: Int): List<PlannedTreatment>
+
+    @Query(
+        """UPDATE $TABLE_PLANNED_TREATMENTS SET publishedRevision = :revision, nightscoutId = :planId
+           WHERE planId = :planId AND revision = :revision AND publishedRevision < :revision"""
+    )
+    suspend fun markPublished(planId: String, revision: Int)
+
+    @Query("UPDATE $TABLE_PLANNED_TREATMENTS SET publishedRevision = 0")
+    suspend fun resetPublished()
+
+    @Query("UPDATE $TABLE_PLANNED_TREATMENTS SET publishedRevision = 0 WHERE planId = :planId")
+    suspend fun resetPublished(planId: String)
 }

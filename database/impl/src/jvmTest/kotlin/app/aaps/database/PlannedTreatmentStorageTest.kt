@@ -9,8 +9,12 @@ import app.aaps.database.entities.TABLE_BOLUSES
 import app.aaps.database.entities.embedments.InterfaceIDs
 import app.aaps.database.plannedtreatment.getPlannedTreatment
 import app.aaps.database.plannedtreatment.getPlannedTreatments
+import app.aaps.database.plannedtreatment.getPlannedTreatmentsForUpload
+import app.aaps.database.plannedtreatment.insertNewPlannedTreatments
 import app.aaps.database.plannedtreatment.insertPlannedTreatments
 import app.aaps.database.plannedtreatment.invalidatePlannedTreatment
+import app.aaps.database.plannedtreatment.markPlannedTreatmentPublished
+import app.aaps.database.plannedtreatment.storePlannedTreatmentSnapshot
 import app.aaps.database.plannedtreatment.updatePlannedTreatment
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
@@ -81,6 +85,43 @@ class PlannedTreatmentStorageTest {
         assertFailsWith<SQLiteException> { repository.insertPlannedTreatments(listOf(fresh, existing)) }
         assertNull(repository.getPlannedTreatment(fresh.planId))
         assertNotNull(repository.getPlannedTreatment(existing.planId))
+    }
+
+    @Test
+    fun identicalClientBatchIsIdempotentButConflictingBatchDoesNotInsertAnything() = runTest {
+        val existing = plan()
+        val another = plan("b")
+        val fresh = plan("c")
+        assertTrue(repository.insertNewPlannedTreatments(listOf(existing, another)))
+        assertTrue(repository.insertNewPlannedTreatments(listOf(existing, another)))
+        assertFalse(repository.insertNewPlannedTreatments(listOf(existing.copy(plannedCarbs = 30), fresh)))
+        assertNull(repository.getPlannedTreatment(fresh.planId))
+        assertEquals(2, repository.getPlannedTreatments(0, Long.MAX_VALUE, null).size)
+    }
+
+    @Test
+    fun anUploadThatFinishesAfterAnEditCannotClearTheNewRevision() = runTest {
+        val saved = repository.insertPlannedTreatments(listOf(plan())).single()
+        assertTrue(repository.updatePlannedTreatment(saved.copy(plannedCarbs = 30)))
+        repository.markPlannedTreatmentPublished(saved.planId, saved.revision)
+        val changed = repository.getPlannedTreatmentsForUpload(10).single()
+        assertEquals(2, changed.revision)
+        repository.markPlannedTreatmentPublished(changed.planId, changed.revision)
+        assertTrue(repository.getPlannedTreatmentsForUpload(10).isEmpty())
+    }
+
+    @Test
+    fun signedPlanSnapshotsDeduplicateAndAnOlderPlanCannotUndoDeletion() = runTest {
+        val original = plan()
+        val edited = original.copy(revision = 2, plannedInsulin = 2.0)
+        val deleted = edited.copy(revision = 3, isValid = false)
+        assertTrue(repository.storePlannedTreatmentSnapshot(original))
+        assertFalse(repository.storePlannedTreatmentSnapshot(original))
+        assertTrue(repository.storePlannedTreatmentSnapshot(edited))
+        assertTrue(repository.storePlannedTreatmentSnapshot(deleted))
+        assertFalse(repository.storePlannedTreatmentSnapshot(edited))
+        assertFalse(assertNotNull(repository.getPlannedTreatment(original.planId)).isValid)
+        assertTrue(repository.getPlannedTreatmentsForUpload(10).isEmpty())
     }
 
     @Test

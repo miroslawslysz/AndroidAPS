@@ -19,6 +19,7 @@ import app.aaps.core.keys.interfaces.Preferences
 import app.aaps.plugins.sync.nsclientV3.extensions.onlyNsIdAdded
 import app.aaps.plugins.sync.nsclientV3.keys.NsclientBooleanKey
 import app.aaps.plugins.sync.nsclientV3.keys.NsclientLongKey
+import app.aaps.plugins.sync.nsclientV3.plannedtreatment.PlannedTreatmentSync
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -36,6 +37,7 @@ class DataSyncSelectorV3(
     private val storeDataForDb: StoreDataForDb,
     private val config: Config,
     private val nsClientRepository: NSClientRepository,
+    private val plannedTreatmentSync: PlannedTreatmentSync,
     private val nsClientV3Plugin: () -> NSClientV3Plugin
 ) : DataSyncSelector {
 
@@ -122,12 +124,14 @@ class DataSyncSelectorV3(
             processChangedRunningModes()
             processChangedProfileStore()
             storeDataForDb.updateNsIds()
+            nsClientV3Plugin().nsAndroidClient?.let { plannedTreatmentSync.upload(it) { isPaused } }
             aapsLogger.debug(LTag.NSCLIENT, "Remaining: $queueCounter")
         }
         nsClientRepository.updateStatus(nsClientV3Plugin().status)
     }
 
     override suspend fun resetToNextFullSync() {
+        plannedTreatmentSync.resetUpload()
         preferences.remove(NsclientLongKey.GlucoseValueLastSyncedId)
         preferences.remove(NsclientLongKey.CalibrationEntryLastSyncedId)
         preferences.remove(NsclientLongKey.TemporaryBasalLastSyncedId)

@@ -8,11 +8,13 @@ import app.aaps.core.interfaces.sync.NsClient
 import app.aaps.core.interfaces.utils.DateUtil
 
 import app.aaps.core.nssdk.interfaces.NSAndroidClient
+import app.aaps.core.nssdk.localmodel.treatment.NSPlannedTreatment
 import app.aaps.core.nssdk.localmodel.treatment.NSTreatment
 import app.aaps.core.objects.workflow.WorkOutcome
 
 import app.aaps.plugins.sync.nsclientV3.NSClientV3Plugin
 import app.aaps.plugins.sync.nsclientV3.NsIncomingDataProcessor
+import app.aaps.plugins.sync.nsclientV3.plannedtreatment.PlannedTreatmentSync
 import dev.zacsweers.metro.Inject
 
 import kotlin.math.max
@@ -26,7 +28,8 @@ class LoadTreatmentsRunner(
     private val dateUtil: DateUtil,
     private val storeDataForDb: StoreDataForDb,
     private val nsIncomingDataProcessor: NsIncomingDataProcessor,
-    private val nsClientRepository: NSClientRepository
+    private val nsClientRepository: NSClientRepository,
+    private val plannedTreatmentSync: PlannedTreatmentSync
 ) {
 
     suspend fun run(): WorkOutcome {
@@ -52,6 +55,7 @@ class LoadTreatmentsRunner(
                         response = nsAndroidClient.getTreatmentsNewerThan(lastLoadedIso, NSClientV3Plugin.RECORDS_TO_LOAD)
                     } else {
                         response = nsAndroidClient.getTreatmentsModifiedSince(lastLoaded, NSClientV3Plugin.RECORDS_TO_LOAD)
+                        plannedTreatmentSync.receive(response.values)
                         aapsLogger.debug(LTag.NSCLIENT, "lastLoadedSrvModified: ${response.lastServerModified}")
                         cursorStalled = response.lastServerModified?.let { it <= lastLoaded } == true
                         response.lastServerModified?.let { nsClientV3Plugin.lastLoadedSrvModified.collections.treatments = it }
@@ -69,7 +73,10 @@ class LoadTreatmentsRunner(
                         nsClientRepository.addLog("◄ $action", "${treatments.size} TRs from ${dateUtil.dateAndTimeAndSecondsString(lastLoaded)}")
                         // Schedule processing of fetched data and continue of loading
                         continueLoading =
-                            !cursorStalled && nsIncomingDataProcessor.processTreatments(response.values, nsClientV3Plugin.doingFullSync, advanceInitialLoadCursor = true)
+                            !cursorStalled && (
+                                nsIncomingDataProcessor.processTreatments(response.values, nsClientV3Plugin.doingFullSync, advanceInitialLoadCursor = true) ||
+                                    (!isFirstLoad && treatments.any { it is NSPlannedTreatment })
+                                )
                     } else {
                         // End first load
                         if (isFirstLoad) {
@@ -89,6 +96,8 @@ class LoadTreatmentsRunner(
                     continueLoading = false
                 }
             }
+            storeDataForDb.storeTreatmentsToDb(fullSync = nsClientV3Plugin.doingFullSync)
+            plannedTreatmentSync.loadInitial(nsAndroidClient, nsClientV3Plugin.doingFullSync)
         } catch (error: Exception) {
             aapsLogger.error("Error: ", error)
             nsClientRepository.addLog("◄ ERROR", error.message)
@@ -96,7 +105,6 @@ class LoadTreatmentsRunner(
             return WorkOutcome.Failure(error.message ?: "error")
         }
 
-        storeDataForDb.storeTreatmentsToDb(fullSync = nsClientV3Plugin.doingFullSync)
         nsClientV3Plugin.lastOperationError = null
         return WorkOutcome.Success
     }

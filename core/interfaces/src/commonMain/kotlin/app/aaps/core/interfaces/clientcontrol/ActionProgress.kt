@@ -75,6 +75,9 @@ enum class FailureReason {
     NoAction,        // prepare resolved to a no-op (nothing to do, e.g. negative carbs with no COB to remove) — NOT an error
     NoPendingBolus,  // bolus commit: the prepared dose was already consumed / superseded → re-prepare
     BolusComputeFailed, // bolus prepare: master couldn't compute the dose (no BG / profile / pump not ready)
+    InvalidPlan,
+    PlanAlreadyStarted,
+    PlanChanged,
 
     // --- catch-alls ---
     Internal,        // a bug / unexpected state (shouldn't normally surface)

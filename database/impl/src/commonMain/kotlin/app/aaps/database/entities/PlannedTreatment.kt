@@ -32,7 +32,8 @@ data class PlannedTreatment(
     val executedAt: Long?,
     val revision: Int,
     val isValid: Boolean,
-    @Embedded val interfaceIDs: InterfaceIDs?
+    @Embedded val interfaceIDs: InterfaceIDs?,
+    @ColumnInfo(defaultValue = "0") val publishedRevision: Int = 0
 ) : DBEntry {
 
     enum class Status { PLANNED, EXECUTING, EXECUTED, PARTIAL, FAILED, SKIPPED, CANCELLED }

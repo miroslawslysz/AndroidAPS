@@ -156,6 +156,7 @@ class ClientControlPublisher(
             is ClientControlMessage.BolusCommit,
             is ClientControlMessage.WizardPrepare,
             is ClientControlMessage.BatchPrepare,
+            is ClientControlMessage.PlanChange,
             is ClientControlMessage.EatReminderControl -> "$IDENTIFIER_CMD_PREFIX${type}_${pairing.clientId}"
         }
         val result = uploadEnvelope(identifier, envelope)

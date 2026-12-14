@@ -53,6 +53,7 @@ import app.aaps.core.nssdk.localmodel.clientcontrol.WizardDetailDto
 import app.aaps.core.nssdk.utils.ClientControlCrypto
 import app.aaps.core.nssdk.utils.ClientControlKeyExchangeCrypto
 import app.aaps.plugins.sync.nsclientV3.NSClientV3Plugin
+import app.aaps.plugins.sync.nsclientV3.plannedtreatment.PlannedTreatmentCommandHandler
 import app.aaps.plugins.sync.nsclientV3.services.RunningConfigurationPublisher
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
@@ -119,7 +120,7 @@ class ClientControlReceiver(
     private val persistenceLayer: PersistenceLayer,
     private val masterActionExecutor: MasterActionExecutor,
     private val notificationManager: NotificationManager,
-    config: Config,
+    private val config: Config,
     private val bolusProgressData: BolusProgressData,
     private val commandQueue: CommandQueue,
     private val rh: TextResolver,
@@ -129,7 +130,8 @@ class ClientControlReceiver(
     private val appScope: CoroutineScope,
     private val clientTokens: ClientTokens,
     private val masterSigningKey: MasterSigningKey,
-    private val eatReminder: EatReminder
+    private val eatReminder: EatReminder,
+    private val plannedTreatmentCommands: PlannedTreatmentCommandHandler
 ) {
 
     private val json = Json { ignoreUnknownKeys = true }
@@ -431,6 +433,12 @@ class ClientControlReceiver(
             ClientControlMessage.DismissAlarm         -> onVerifiedDismissAlarm(entry, envelope, now)
             ClientControlMessage.StopBolus            -> onVerifiedStopBolus(entry, envelope, now)
             is ClientControlMessage.EatReminderControl -> onVerifiedEatReminderControl(entry, message)
+            is ClientControlMessage.PlanChange        -> {
+                val failure = if (config.APS) plannedTreatmentCommands.apply(message.change, now) else FailureReason.ControlDisabled
+                if (failure == FailureReason.PlanAlreadyStarted || failure == FailureReason.PlanChanged)
+                    nsClientV3Plugin().executeUpload("PLAN_CONFLICT")
+                if (failure == null) AckOutcome(AckStatus.Ok, null) else AckOutcome(AckStatus.Failed, failure.name)
+            }
         }
         if (envelope.wantsAck) writeAck(client, secret, envelope.clientId, envelope.counter, AckPhase.Done, outcome.status, outcome.reason, outcome.payload, now)
         // Don't deleteSettings here (nor on any error path above). NS soft-deletes (tombstones)
@@ -451,6 +459,7 @@ class ClientControlReceiver(
         is ClientControlMessage.BolusPrepare,
         is ClientControlMessage.WizardPrepare,
         is ClientControlMessage.BolusCommit,
+        is ClientControlMessage.PlanChange,
         ClientControlMessage.StopBolus,
         ClientControlMessage.DismissAlarm,
         // The timer belongs to a meal, so whoever may enter the meal may also stop or move it.

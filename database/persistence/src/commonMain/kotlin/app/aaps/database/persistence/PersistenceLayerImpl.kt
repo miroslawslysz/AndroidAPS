@@ -60,8 +60,14 @@ import app.aaps.database.persistence.converters.fromDb
 import app.aaps.database.persistence.converters.toDb
 import app.aaps.database.plannedtreatment.getPlannedTreatment
 import app.aaps.database.plannedtreatment.getPlannedTreatments
+import app.aaps.database.plannedtreatment.getPlannedTreatmentsForUpload
+import app.aaps.database.plannedtreatment.insertNewPlannedTreatments
 import app.aaps.database.plannedtreatment.insertPlannedTreatments
 import app.aaps.database.plannedtreatment.invalidatePlannedTreatment
+import app.aaps.database.plannedtreatment.markPlannedTreatmentPublished
+import app.aaps.database.plannedtreatment.requestPlannedTreatmentPublication
+import app.aaps.database.plannedtreatment.resetPlannedTreatmentPublication
+import app.aaps.database.plannedtreatment.storePlannedTreatmentSnapshot
 import app.aaps.database.plannedtreatment.updatePlannedTreatment
 import app.aaps.database.transactions.CancelCurrentTemporaryRunningModeIfAnyTransaction
 import app.aaps.database.transactions.CancelCurrentTemporaryTargetIfAnyTransaction
@@ -263,6 +269,7 @@ class PersistenceLayerImpl(
                     when (entry) {
                         is Bolus                  -> BS::class
                         is Carbs                  -> CA::class
+                        is PlannedTreatment       -> PT::class
                         is BolusCalculatorResult  -> BCR::class
                         is ExtendedBolus          -> EB::class
                         is TemporaryBasal         -> TB::class
@@ -288,6 +295,12 @@ class PersistenceLayerImpl(
         repository.insertPlannedTreatments(plans.map { it.toDb() }).map { it.fromDb() }
     }
 
+    override suspend fun insertNewPlannedTreatments(plans: List<PT>): Boolean = withContext(aapsIoDispatcher) {
+        repository.insertNewPlannedTreatments(plans.map { it.toDb() }).also { inserted ->
+            if (!inserted) aapsLogger.warn(LTag.DATABASE, "Plan batch rejected: a plan ID is already in use")
+        }
+    }
+
     override suspend fun updatePlannedTreatment(plan: PT): Boolean = withContext(aapsIoDispatcher) {
         repository.updatePlannedTreatment(plan.toDb()).also { updated ->
             if (!updated) aapsLogger.warn(LTag.DATABASE, "Plan edit rejected: plan is missing, stale or no longer pending")
@@ -306,6 +319,26 @@ class PersistenceLayerImpl(
 
     override suspend fun getPlannedTreatments(from: Long, until: Long, status: PT.Status?): List<PT> = withContext(aapsIoDispatcher) {
         repository.getPlannedTreatments(from, until, status?.toDb()).map { it.fromDb() }
+    }
+
+    override suspend fun getPlannedTreatmentsForUpload(limit: Int): List<PT> = withContext(aapsIoDispatcher) {
+        repository.getPlannedTreatmentsForUpload(limit).map { it.fromDb() }
+    }
+
+    override suspend fun markPlannedTreatmentPublished(planId: String, revision: Int) = withContext(aapsIoDispatcher) {
+        repository.markPlannedTreatmentPublished(planId, revision)
+    }
+
+    override suspend fun resetPlannedTreatmentPublication() = withContext(aapsIoDispatcher) {
+        repository.resetPlannedTreatmentPublication()
+    }
+
+    override suspend fun requestPlannedTreatmentPublication(planId: String) = withContext(aapsIoDispatcher) {
+        repository.requestPlannedTreatmentPublication(planId)
+    }
+
+    override suspend fun storePlannedTreatmentSnapshot(plan: PT): Boolean = withContext(aapsIoDispatcher) {
+        repository.storePlannedTreatmentSnapshot(plan.toDb())
     }
 
     // BS
