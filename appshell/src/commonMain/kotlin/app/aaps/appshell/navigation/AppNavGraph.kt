@@ -91,6 +91,7 @@ import app.aaps.ui.compose.maintenance.ImportSettingsScreen
 import app.aaps.ui.compose.maintenance.ImportSource
 import app.aaps.ui.compose.maintenance.ImportViewModel
 import app.aaps.ui.compose.overview.chips.ChipsViewModel
+import app.aaps.ui.compose.planDay.PlanDayScreen
 import app.aaps.ui.compose.preferences.AllPreferencesScreen
 import app.aaps.ui.compose.preferences.PreferenceScreenView
 import app.aaps.ui.compose.profileHelper.ProfileHelperScreen
@@ -342,6 +343,10 @@ fun NavGraphBuilder.appNavGraph(
                 onShowDeliveryError(comment, CoreUiStrings.treatmentdeliveryerror)
             }
         )
+    }
+
+    composable(route = AppRoute.PlanDay.route) {
+        PlanDayScreen(onNavigateBack = { navController.safePopBackStack() })
     }
 
     composable(route = AppRoute.TreatmentDialog.route) {

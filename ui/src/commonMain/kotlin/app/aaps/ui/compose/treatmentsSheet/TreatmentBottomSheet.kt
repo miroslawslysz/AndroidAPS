@@ -60,6 +60,7 @@ fun TreatmentBottomSheet(
     showTreatment: Boolean,
     showInsulin: Boolean,
     showCarbs: Boolean,
+    showPlanDay: Boolean = showInsulin,
     showCalculator: Boolean,
     isDexcomSource: Boolean,
     showSettingsIcon: Boolean,
@@ -93,6 +94,7 @@ fun TreatmentBottomSheet(
                 showTreatment = showTreatment,
                 showInsulin = showInsulin,
                 showCarbs = showCarbs,
+                showPlanDay = showPlanDay,
                 showCalculator = showCalculator,
                 isDexcomSource = isDexcomSource,
                 showSettingsIcon = showSettingsIcon,
@@ -115,6 +117,7 @@ internal fun TreatmentSelectionContent(
     showTreatment: Boolean,
     showInsulin: Boolean,
     showCarbs: Boolean,
+    showPlanDay: Boolean = showInsulin,
     showCalculator: Boolean,
     isDexcomSource: Boolean,
     showSettingsIcon: Boolean,
@@ -271,6 +274,17 @@ internal fun TreatmentSelectionContent(
                 disabledAlpha = disabledAlpha,
                 onDismiss = onDismiss,
                 onClick = { onNavigate(NavigationRequest.Element(ElementType.CARBS)) }
+            )
+        }
+
+        // Plan your day
+        if (showPlanDay) {
+            TreatmentItem(
+                elementType = ElementType.PLAN_DAY,
+                enabled = true,
+                disabledAlpha = disabledAlpha,
+                onDismiss = onDismiss,
+                onClick = { onNavigate(NavigationRequest.Element(ElementType.PLAN_DAY)) }
             )
         }
 

@@ -4,6 +4,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Devices
+import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.runtime.Composable
@@ -60,6 +61,7 @@ import app.aaps.core.ui.compose.icons.Pump
 @Composable
 fun ElementType.color(): Color = when (this) {
     ElementType.INSULIN,
+    ElementType.PLAN_DAY,
     ElementType.TREATMENT,
     ElementType.FILL                    -> AapsTheme.elementColors.insulin
 
@@ -129,6 +131,7 @@ fun ElementType.color(): Color = when (this) {
 fun ElementType.icon(): ImageVector = when (this) {
     ElementType.INSULIN                 -> IcBolus
     ElementType.CARBS                   -> IcCarbs
+    ElementType.PLAN_DAY                -> Icons.Default.Event
     ElementType.BOLUS_WIZARD            -> IcCalculator
     ElementType.QUICK_WIZARD,
     ElementType.QUICK_WIZARD_MANAGEMENT -> IcQuickwizard
@@ -202,6 +205,7 @@ fun ElementCategory.label(): TextRef? = when (this) {
 fun ElementType.label(): TextRef? = when (this) {
     ElementType.INSULIN                 -> CoreUiStrings.overview_insulin_label
     ElementType.CARBS                   -> InterfacesStrings.carbs
+    ElementType.PLAN_DAY                -> CoreUiStrings.plan_your_day
     ElementType.BOLUS_WIZARD            -> CoreUiStrings.boluswizard
     ElementType.QUICK_WIZARD            -> null // dynamic label
     ElementType.QUICK_WIZARD_MANAGEMENT -> CoreUiStrings.quickwizard_managemnt
@@ -255,6 +259,7 @@ fun ElementType.label(): TextRef? = when (this) {
 fun ElementType.description(): TextRef? = when (this) {
     ElementType.INSULIN                 -> CoreUiStrings.treatment_insulin_desc
     ElementType.CARBS                   -> CoreUiStrings.treatment_carbs_desc
+    ElementType.PLAN_DAY                -> CoreUiStrings.plan_your_day_description
     ElementType.BOLUS_WIZARD            -> CoreUiStrings.treatment_calculator_desc
     ElementType.TREATMENT               -> CoreUiStrings.treatment_desc
     ElementType.INSULIN_MANAGEMENT      -> CoreUiStrings.manage_insulin_desc

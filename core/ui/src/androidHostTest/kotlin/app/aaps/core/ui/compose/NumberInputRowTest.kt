@@ -53,7 +53,7 @@ class NumberInputRowTest {
         plusButton = ctx.getString(CoreUiR.string.a11y_plus_button_description, ctx.getString(CoreUiR.string.time), stepText)
     }
 
-    private fun setRow(initial: Double, valueRange: ClosedFloatingPointRange<Double>) {
+    private fun setRow(initial: Double, valueRange: ClosedFloatingPointRange<Double>, onInputErrorChange: ((Boolean) -> Unit)? = null) {
         compose.setContent {
             MaterialTheme {
                 var value by remember { mutableDoubleStateOf(initial) }
@@ -66,7 +66,8 @@ class NumberInputRowTest {
                     },
                     valueRange = valueRange,
                     step = 1.0,
-                    unitLabel = TextRef.Literal(UNIT)
+                    unitLabel = TextRef.Literal(UNIT),
+                    onInputErrorChange = onInputErrorChange
                 )
             }
         }
@@ -120,6 +121,22 @@ class NumberInputRowTest {
 
         assertThat(published.last()).isEqualTo(15.0)
         assertThat(fieldText()).isEmpty()
+    }
+
+    @Test
+    fun reportsInvalidTextWithoutPublishingItAsAnAmount() {
+        var hasError = false
+        setRow(initial = 0.0, valueRange = 0.0..100.0, onInputErrorChange = { hasError = it })
+
+        type("20", "200")
+        compose.waitForIdle()
+        assertThat(hasError).isTrue()
+        assertThat(published).containsExactly(20.0)
+
+        type("25")
+        compose.waitForIdle()
+        assertThat(hasError).isFalse()
+        assertThat(published).containsExactly(20.0, 25.0).inOrder()
     }
 
     private companion object {

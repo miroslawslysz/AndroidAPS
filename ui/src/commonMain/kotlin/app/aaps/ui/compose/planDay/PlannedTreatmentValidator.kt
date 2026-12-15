@@ -5,7 +5,7 @@ import app.aaps.core.interfaces.constraints.ConstraintsChecker
 import app.aaps.core.interfaces.logging.AAPSLogger
 import app.aaps.core.objects.constraints.ConstraintObject
 
-internal class PlannedTreatmentValidator(
+class PlannedTreatmentValidator(
     private val constrainInsulin: (Double) -> Double,
     private val constrainCarbs: (Int) -> Int
 ) {
@@ -15,12 +15,12 @@ internal class PlannedTreatmentValidator(
         constrainCarbs = { constraintsChecker.applyCarbsConstraints(ConstraintObject(it, logger)).value() }
     )
 
-    enum class Error { BOLUS_TIME_NOT_FUTURE, INSULIN_NOT_ALLOWED, CARBS_NOT_ALLOWED }
+    enum class Error { EMPTY_PLAN, BOLUS_TIME_NOT_FUTURE, INSULIN_NOT_ALLOWED, CARBS_NOT_ALLOWED }
 
     fun validate(plan: PT, now: Long): Error? = when {
-        plan.bolusTimestamp <= now                                                           -> Error.BOLUS_TIME_NOT_FUTURE
+        plan.bolusTimestamp <= now                                                              -> Error.BOLUS_TIME_NOT_FUTURE
         plan.plannedInsulin > 0.0 && constrainInsulin(plan.plannedInsulin) != plan.plannedInsulin -> Error.INSULIN_NOT_ALLOWED
-        plan.plannedCarbs > 0 && constrainCarbs(plan.plannedCarbs) != plan.plannedCarbs         -> Error.CARBS_NOT_ALLOWED
-        else                                                                                  -> null
+        plan.plannedCarbs > 0 && constrainCarbs(plan.plannedCarbs) != plan.plannedCarbs           -> Error.CARBS_NOT_ALLOWED
+        else                                                                                    -> null
     }
 }

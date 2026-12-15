@@ -6,6 +6,7 @@ import app.aaps.core.ui.compose.dialogs.TimePickerModal
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.LocalTime
 import kotlinx.datetime.TimeZone
+import kotlinx.datetime.atStartOfDayIn
 import kotlinx.datetime.toInstant
 import kotlinx.datetime.toLocalDateTime
 import kotlin.time.Instant
@@ -36,16 +37,22 @@ fun EventDatePicker(
     val tz = TimeZone.currentSystemDefault()
     DatePickerModal(
         onDateSelected = { selectedMillis ->
-            selectedMillis?.let {
-                val currentLdt = Instant.fromEpochMilliseconds(eventTimeMillis).toLocalDateTime(tz)
-                val selectedDate = Instant.fromEpochMilliseconds(it).toLocalDateTime(tz).date
-                val merged = LocalDateTime(selectedDate, currentLdt.time)
-                onEventTimeChanged(merged.toInstant(tz).toEpochMilliseconds())
-            }
+            selectedMillis?.let { onEventTimeChanged(applyPickerDate(eventTimeMillis, it, tz)) }
         },
         onDismiss = onDismiss,
-        initialDateMillis = eventTimeMillis
+        initialDateMillis = pickerDateMillis(eventTimeMillis, tz)
     )
+}
+
+internal fun pickerDateMillis(eventTimeMillis: Long, timeZone: TimeZone): Long =
+    Instant.fromEpochMilliseconds(eventTimeMillis).toLocalDateTime(timeZone).date
+        .atStartOfDayIn(TimeZone.UTC).toEpochMilliseconds()
+
+internal fun applyPickerDate(eventTimeMillis: Long, selectedMillis: Long, timeZone: TimeZone): Long {
+    val current = Instant.fromEpochMilliseconds(eventTimeMillis).toLocalDateTime(timeZone)
+    val date = Instant.fromEpochMilliseconds(selectedMillis).toLocalDateTime(TimeZone.UTC).date
+    return if (date == current.date) eventTimeMillis
+    else LocalDateTime(date, current.time).toInstant(timeZone).toEpochMilliseconds()
 }
 
 /**

@@ -121,6 +121,7 @@ class TreatmentViewModel(
                     showTreatment = showTreatment,
                     showInsulin = showInsulin,
                     showCarbs = showCarbs,
+                    showPlanDay = showInsulin,
                     showCalculator = showCalculator,
                     isDexcomSource = isDexcomSource,
                     quickWizardItems = quickWizardItems,

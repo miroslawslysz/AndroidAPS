@@ -65,6 +65,7 @@ import kotlin.math.roundToInt
  * @param valueFormat Custom NumberFormat (overrides auto-created from decimalPlaces)
  * @param decimalPlaces Number of decimal places for value display (0 = integer, default). Ignored if valueFormat is set.
  * @param enabled Whether the input is interactive
+ * @param onInputErrorChange Reports invalid text that has not been committed to [onValueChange].
  * @param modifier Modifier for the root Column container
  *
  * @see NumberInputRowBasicPreview
@@ -90,6 +91,7 @@ fun NumberInputRow(
     enabled: Boolean = true,
     compact: Boolean = false,
     displayValue: String? = null,
+    onInputErrorChange: ((Boolean) -> Unit)? = null
 ) {
     val effectiveValueFormat = valueFormat ?: remember(decimalPlaces) {
         NumberFormat.withDecimals(decimalPlaces)
@@ -103,6 +105,8 @@ fun NumberInputRow(
     }
     var isError by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf("") }
+
+    LaunchedEffect(isError) { onInputErrorChange?.invoke(isError) }
 
     // Sync text field when value changes externally (e.g., +/- buttons, quick-add buttons,
     // ViewModel updates). Skip only when the field's current text already parses to `value` —

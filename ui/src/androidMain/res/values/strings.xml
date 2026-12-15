@@ -1,5 +1,35 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="plan_selected_day" comment="%1$s=selected local date. Example: 12/15/2026">Plans for %1$s</string>
+    <string name="plan_not_scheduled_notice">Plans are saved only. They are not scheduled and will not deliver insulin.</string>
+    <string name="plan_meal_alarm">Time to eat alarm</string>
+    <string name="plan_insulin_before_meal">Insulin before meal</string>
+    <string name="plan_lead_time_value" comment="%1$d=minutes before the meal. Example: 10 min">%1$d min</string>
+    <string name="plan_bolus_time" comment="%1$s=local bolus time. Example: 08:50">Bolus time: %1$s</string>
+    <string name="plan_bolus_date_time" comment="%1$s=local bolus date, %2$s=local bolus time. Example: 12/14/2026 23:50">Bolus time: %1$s %2$s</string>
+    <string name="plan_meal_date_time" comment="%1$s=local meal date, %2$s=local meal time. Example: 12/15/2026 09:00">Meal: %1$s %2$s</string>
+    <string name="plan_item_bolus_time" comment="%1$s=local bolus date, %2$s=local bolus time. Example: 12/15/2026 08:50">Bolus: %1$s %2$s</string>
+    <string name="plan_add_entry">Add to list</string>
+    <string name="plan_update_entry">Update entry</string>
+    <string name="plan_save_edit">Save edit</string>
+    <string name="plan_confirm_button">Confirm plan</string>
+    <string name="plan_confirm_title">Confirm planned treatments</string>
+    <string name="plan_edit_confirm_title">Confirm plan edit</string>
+    <string name="plan_delete_confirm_title">Confirm plan deletion</string>
+    <string name="plan_drafts">New plans to confirm (all dates)</string>
+    <string name="plan_saved">Saved plans</string>
+    <string name="plan_no_saved_items">No saved plans for this date.</string>
+    <string name="plan_alarm_enabled">Time to eat alarm is on</string>
+    <string name="plan_not_editable">This plan can no longer be changed.</string>
+    <string name="plan_save_unconfirmed">The save result is not known. Check your saved plans before trying again.</string>
+    <string name="plan_edit">Edit plan</string>
+    <string name="plan_decrease_lead_time">Decrease insulin lead time</string>
+    <string name="plan_increase_lead_time">Increase insulin lead time</string>
+    <string name="plan_empty_entry">Enter carbs or insulin for this plan.</string>
+    <string name="plan_bolus_time_not_future">The bolus time must be in the future.</string>
+    <string name="plan_insulin_limit">The planned insulin is not allowed by current limits.</string>
+    <string name="plan_carbs_limit">The planned carbs are not allowed by current limits.</string>
+
     <string name="cancel_action_with_details" comment="%1$s=the word Cancel, %2$s=the active item being cancelled (e.g. a running temp basal or extended bolus description). Example: 'Cancel 150% 30min'">%1$s %2$s</string>
     <string name="no_temp_basal_running">No temp basal running</string>
     <string name="start_activity_tt">Start Activity TT</string>

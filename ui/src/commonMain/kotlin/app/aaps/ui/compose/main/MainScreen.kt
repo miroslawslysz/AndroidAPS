@@ -595,6 +595,7 @@ fun MainScreen(
             showTreatment = treatmentState.showTreatment,
             showInsulin = treatmentState.showInsulin,
             showCarbs = treatmentState.showCarbs,
+            showPlanDay = treatmentState.showPlanDay,
             showCalculator = treatmentState.showCalculator,
             isDexcomSource = treatmentState.isDexcomSource,
             showSettingsIcon = treatmentState.showSettingsIcon,

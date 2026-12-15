@@ -14,6 +14,7 @@ data class TreatmentUiState(
     val showTreatment: Boolean = true,
     val showInsulin: Boolean = true,
     val showCarbs: Boolean = true,
+    val showPlanDay: Boolean = true,
     val showCalculator: Boolean = true,
 
     // Source info
