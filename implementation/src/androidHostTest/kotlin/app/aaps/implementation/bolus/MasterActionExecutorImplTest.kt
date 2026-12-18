@@ -34,7 +34,6 @@ import app.aaps.core.interfaces.notifications.NotificationId
 import app.aaps.core.interfaces.notifications.NotificationLevel
 import app.aaps.core.interfaces.profile.EffectiveProfile
 import app.aaps.core.interfaces.profile.ProfileStore
-import app.aaps.core.interfaces.pump.BolusProgressData
 import app.aaps.core.interfaces.pump.DetailedBolusInfo
 import app.aaps.core.interfaces.pump.ECarbs
 import app.aaps.core.interfaces.pump.PumpWithConcentration
@@ -53,6 +52,7 @@ import app.aaps.core.objects.wizard.QuickWizard
 import app.aaps.core.objects.wizard.QuickWizardEntry
 import app.aaps.core.ui.CoreUiStrings
 import app.aaps.implementation.queue.SmbPauseImpl
+import app.aaps.implementation.queue.commands.CommandBolus.Stopped
 import app.aaps.shared.tests.TestBaseWithProfile
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.CoroutineScope
@@ -89,7 +89,6 @@ class MasterActionExecutorImplTest : TestBaseWithProfile() {
     @Mock lateinit var uel: UserEntryLogger
     @Mock lateinit var loop: Loop
     @Mock lateinit var automation: Automation
-    @Mock lateinit var bolusProgressData: BolusProgressData
     @Mock lateinit var masterRecordWriter: MasterRecordWriter
     @Mock lateinit var eatReminder: EatReminder
 
@@ -98,7 +97,7 @@ class MasterActionExecutorImplTest : TestBaseWithProfile() {
 
     private fun create() = MasterActionExecutorImpl(
         aapsLogger, baseText, config, quickWizard, bolusWizardProvider, profileFunction, profileRepository, iobCobCalculator, constraintsChecker, activePlugin,
-        runningModeGuard, commandQueue, persistenceLayer, uel, loop, dateUtil, decimalFormatter, profileUtil, automation, notificationManager, bolusProgressData,
+        runningModeGuard, commandQueue, persistenceLayer, uel, loop, dateUtil, decimalFormatter, profileUtil, automation, notificationManager,
         CoroutineScope(Dispatchers.Unconfined), masterRecordWriter, smbPause, eatReminder
     )
 
@@ -1758,15 +1757,22 @@ class MasterActionExecutorImplTest : TestBaseWithProfile() {
     }
 
     @Test
-    fun bolus_onCommandFailure_whenStopPressed_doesNotPostAlarm() = runTest {
+    fun stoppedBolusReportsCancellationInsteadOfSuccessOrDeliveryAlarm() = runTest {
         whenever(runningModeGuard.rejectionMessage(any())).thenReturn(null)
-        whenever(commandQueue.bolus(anyOrNull())).thenReturn(pumpEnactResultProvider().success(false))
-        whenever(bolusProgressData.isStopPressed).thenReturn(true)
         val executor = create()
 
-        executor.deliverInsulin(insulin = 1.0, note = null, source = Sources.QuickWizard, onError = { })
+        val failures = mutableListOf<MasterActionExecutor.Failure>()
+        var successes = 0
+        for (pumpSuccess in listOf(false, true)) {
+            whenever(commandQueue.bolus(anyOrNull())).thenReturn(Stopped(pumpEnactResultProvider().success(pumpSuccess)))
+            executor.deliverInsulin(
+                insulin = 1.0, note = null, source = Sources.QuickWizard, onError = { failures.add(it) }, onSuccess = { successes++ }
+            )
+        }
 
-        // A user-initiated cancel is not a failure: no URGENT alarm even though the command result is unsuccessful.
+        assertThat(successes).isEqualTo(0)
+        val expected = MasterActionExecutor.Failure(baseText.gs(CoreUiStrings.bolus_stop_requested_check_history), cancelled = true)
+        assertThat(failures).containsExactly(expected, expected)
         verify(notificationManager, never()).post(
             eq(NotificationId.BOLUS_DELIVERY_FAILED), any<String>(), any<NotificationLevel>(), any<Int>(),
             anyOrNull<AlarmSound>(), any<List<NotificationAction>>(), anyOrNull<() -> Boolean>()

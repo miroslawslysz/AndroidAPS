@@ -157,13 +157,12 @@ class BolusProgressData(
         _state.update { it?.copy(stopPressed = true) }
     }
 
-    /**
-     * Check if user requested stop. Used by pump drivers.
-     *
-     * Also read by the bolus executor after the bolus command has finished, so it does not alarm about a bolus the
-     * user stopped. That is why `CommandBolus` completes a stopped bolus instead of clearing its state.
-     */
+    /** Check if the user requested stop. Used by pump drivers. */
     val isStopPressed: Boolean get() = _state.value?.stopPressed == true
+
+    /** Read the stop request for this command, not for a newer bolus. */
+    fun isStopPressed(expectedGeneration: Long): Boolean =
+        startLocked { generation.load() == expectedGeneration && isStopPressed }
 
     /**
      * Unconditional completion — stamp percent=100 (UI success state) then auto-clear after [AUTO_CLEAR_DELAY_MS].

@@ -874,6 +874,26 @@ internal class ClientControlReceiverTest {
         assertThat(acks.last().status.name).isEqualTo("Ok")
     }
 
+    @Test
+    fun bolusCommitPreservesCancellationWhenTheCallbackArrivesBeforeDone() = runTest {
+        val (clientId, secret) = pair()
+        authorizedRepository.markActive(clientId, counterReceived = 1L, now = now - 5_000L)
+        val comment = "A bolus stop was requested. Check pump history."
+        whenever(masterActionExecutor.confirm(any(), any(), any(), any(), any(), anyOrNull(), any())).thenAnswer {
+            it.getArgument<(MasterActionExecutor.Failure) -> Unit>(2)(MasterActionExecutor.Failure(comment, cancelled = true))
+            MasterActionExecutor.ConfirmResult.Delivered
+        }
+        val acks = captureAcks(clientId)
+        val identifier = "${ClientControlPublisher.IDENTIFIER_CMD_PREFIX}bolus_commit_$clientId"
+        sut.onSettingsDocChanged(identifier, wrap(envelope(clientId, secret, message = ClientControlMessage.BolusCommit(42L), counter = 5L, wantsAck = true)))
+
+        val done = acks.last()
+        assertThat(done.phase.name).isEqualTo("Done")
+        assertThat(done.status.name).isEqualTo("Failed")
+        assertThat(done.reason).isEqualTo(FailureReason.Cancelled.name)
+        assertThat(done.payload).isEqualTo(comment)
+    }
+
     /**
      * The LATE delivery ack — the bolus was already acked Ok, then the pump result arrived. The client turns a
      * Delivery/Failed ack into an URGENT BOLUS_ERROR alarm, so the reason has to say whether anything actually

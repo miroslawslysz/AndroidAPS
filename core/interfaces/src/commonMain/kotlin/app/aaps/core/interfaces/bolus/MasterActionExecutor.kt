@@ -64,15 +64,16 @@ interface MasterActionExecutor {
      * Drain the slot, verify [bolusId] matches the parked bolus, and deliver. Idempotent (consume-once): a second
      * confirm finds the slot empty → [ConfirmResult.NoPending], never a second bolus. For a batch the steps run in
      * Decision-B order: target-RAISING TT (unconditional) → bolus/carbs → target-LOWERING TT (only if the bolus passed
-     * the synchronous gate) → ProfileSwitch / RunningMode / InsulinActivate. [onError] reports only SYNCHRONOUS failures
-     * (the running-mode gate or a record-only persist error); an async pump-delivery failure is surfaced by the
-     * executor's URGENT alarm, NOT via [onError]. A pump command dropped from the queue on purpose also reports its
+     * the synchronous gate) → ProfileSwitch / RunningMode / InsulinActivate. [onError] reports synchronous rejections
+     * and asynchronous delivery failures. The executor also raises an urgent alarm for a pump-delivery failure.
+     * A pump command dropped from the queue on purpose also reports its
      * comment through [onError], but returns [ConfirmResult.Cancelled] so the caller can tell it apart from a real
-     * failure. [asAdvisor] delivers the correction-only advisor bolus (high-BG "eat later" branch) instead of the
-     * carb wizard bolus.
+     * failure. A stop request during delivery is reported through [onError] as a cancellation, not as success or
+     * as proof that no insulin was delivered. [asAdvisor] delivers the correction-only advisor bolus (high-BG
+     * "eat later" branch) instead of the carb wizard bolus.
      *
-     * [onSuccess] runs when the bolus or carbs of the confirmed entry went through the pump (or were recorded, for a
-     * record-only entry). That happens after [confirm] has returned, because the delivery is asynchronous. An entry
+     * [onSuccess] runs on successful completion, not when a stop was requested. It is not proof of the exact
+     * treatment records saved. Delivery is asynchronous and can finish after [confirm] returns. An entry
      * with no bolus and no carbs never calls it: its steps are awaited, so the return value and [onError] already
      * tell the whole story. A dose that was started is followed by [onSuccess] or by [onError].
      *

@@ -2,14 +2,14 @@
 
 ## 1. Goal and Workflow
 
-In the morning, the patient or caregiver plans several meals for the school day. Each entry contains the meal date and time, grams of carbohydrates, planned insulin, and how many minutes before the meal to deliver the insulin. After the list is confirmed:
+The patient or caregiver plans meals in advance. Each entry contains the meal date and time, grams of carbohydrates, and an editable insulin amount. An entry with insulin also has a lead time. After the list is confirmed:
 
 1. Each entry is saved locally and in Nightscout as a `planned_treatment` event.
-2. The patient's AAPS (master) creates a **scheduled task** for each entry. At `meal time − X min`, the task delivers a bolus through the pump. It also records the actual carbohydrates with the meal time. Both records go to Nightscout through the normal sync process.
-3. The plan is then linked to the actual bolus and carbohydrate records. In the history and on the graph, it appears as **Completed from plan**: no longer gray, but still distinct from a regular entry.
-4. Until it runs, the entry is marked **Planned**: gray on the graph and marked in the history. The patient and caregiver (AAPS Client) can edit or delete it.
+2. Stage 4 will test scheduling and outcomes with a fake executor on the Android master. It will not connect an alarm to real pump delivery or write simulated carbs to live treatment history.
+3. A plan with a verified outcome links to the records created by that execution. History and the graph distinguish completed, partial, skipped, and unresolved plans from regular treatment.
+4. An entry is marked **Planned** until execution starts or it moves to review. The patient and an authorized caregiver (AAPS Client) can edit or delete it while it is still planned.
 
-Confirming the list opens one confirmation dialog with all times and doses. Accepting this dialog gives consent to automatic insulin delivery at the listed times. For this reason, each scheduled bolus repeats all the safety checks used for a regular bolus, as described in section 5.
+The confirmation lists the exact amount, meal time, and bolus time for each entry. Stage 3 confirmations explicitly say they do not authorize delivery. The requirement for a new confirmation before any live scheduling, and the open safety decisions, are in section 5.
 
 ## 2. Menu and Screen
 
@@ -18,11 +18,12 @@ Confirming the list opens one confirmation dialog with all times and doses. Acce
 - The screen has a date picker at the top (today by default). Below it are a list sorted by meal time and a form for adding an entry:
   - **Meal time**: the entry date is the meal date.
   - **Carbs [g]**.
-  - **Insulin [U]** (`planned_insulin`), using the pump's bolus step.
+  - **Insulin [U]** (`planned_insulin`), using the pump's bolus step. Prefill an **Estimated meal dose** from the entered carbs and the active profile's carb ratio for the planned meal time. Do not use current BG, BG trend, COB, or IOB to estimate a future meal dose. The user can edit the amount or choose **Use estimate** again. Update an untouched estimate when carbs or meal time change, but never overwrite an amount entered by the user. If there is no valid profile for the estimate, explain why and block saving; do not prefill zero.
   - **Insulin X min before the meal**, default **10**, with `−`/`+` buttons like `TimeOffsetRow` in [CarbsDialogScreen.kt](ui/src/commonMain/kotlin/app/aaps/ui/compose/carbsDialog/CarbsDialogScreen.kt). Below the field, show the calculated bolus time and, if it falls on the previous day, its date.
-  - **Time to eat alarm**: a switch like the one in the Carbs dialog, **off by default**. Unlike in the Carbs dialog, the switch does not turn on automatically for future carbs (`alarmAfterOffsetChange` from `CarbsDialogViewModel` is not used). Only the user can change it, separately for each entry.
+  - Hide the insulin lead-time field for an explicit carbs-only plan. Its scheduled time is the meal time. An insulin-only plan remains supported.
+  - **Time to eat alarm**: a switch like the one in the Carbs dialog, **off by default**. Unlike in the Carbs dialog, the switch does not turn on automatically for future carbs (`alarmAfterOffsetChange` from `CarbsDialogViewModel` is not used). Only the user can change it, separately for each entry. This is separate from the five-minute **Skip** reminder.
 - **Add to list** adds an entry to the draft on the screen. Each entry can be edited or deleted. The date picker filters saved plans, but the draft list shows all dates so users can see every entry that will be saved. **Confirm plan** opens a dialog with the full batch. When the user accepts it, check the times and limits again before saving the batch in one transaction. In Stage 3, saving syncs the plans but does not schedule insulin delivery. The screen and the confirmation both say so.
-- Validation: the bolus time must be in the future. Insulin and carbs follow the same limits as in the Insulin and Carbs dialogs (`ConstraintsChecker.applyBolusConstraints` / `applyCarbsConstraints`). A warning for close bolus times is deferred until a spacing interval is defined.
+- Validation: the scheduled time must be in the future. Insulin and carbs follow the same limits as in the Insulin and Carbs dialogs (`ConstraintsChecker.applyBolusConstraints` / `applyCarbsConstraints`). Reject a save if two insulin plans have the same scheduled bolus time, including a conflict with an existing plan. Show both entries and do not merge them. Test nearby, nonidentical times in simulation; there is no agreed live spacing rule yet.
 - Add new files in the `app.aaps.ui.compose.planDay` package (`:ui/commonMain`): `PlanDayScreen`, `PlanDayViewModel`, `PlanDayUiState`, and `PlannedTreatmentValidator`. Add strings only to the English `values/strings.xml` and use them through `stringResource`. Use colors from `AapsTheme`. Reuse `clearFocusOnTap` and `DateTimeSection`.
 
 ## 3. Model and Local Storage
@@ -32,10 +33,10 @@ Confirming the list opens one confirmation dialog with all times and doses. Acce
 | `planId` | Fixed UUID assigned when the entry is created. It links the local entry, the Nightscout document, and the task. |
 | `mealTimestamp`, `utcOffset` | Meal date and time, following the same convention as other AAPS records. |
 | `plannedCarbs` | Grams of carbohydrates. |
-| `plannedInsulin` | Planned insulin (`planned_insulin`). |
-| `insulinMinutesBefore` | How many minutes before the meal to deliver insulin. Bolus time = `mealTimestamp − X min` (calculated, not stored separately). |
+| `plannedInsulin` | Exact amount confirmed by the user (`planned_insulin`). A later profile change does not recalculate it. Safety limits can still reduce or block it. |
+| `insulinMinutesBefore` | Lead time for insulin plans. Bolus time = `mealTimestamp − X min`. For a carbs-only plan the lead time is not used. |
 | `mealAlarm` | Whether the "Time to eat" alarm should sound at meal time. Defaults to `false`. Synced so the caregiver can see and change it. |
-| `status` | `PLANNED`, `EXECUTING`, `EXECUTED`, `PARTIAL` (for example, carbs were recorded but the bolus was not delivered), `FAILED`, `SKIPPED`, `CANCELLED`. |
+| `status` | `PLANNED`, `EXECUTING`, `NEEDS_REVIEW`, `EXECUTED`, `PARTIAL`, `FAILED`, `SKIPPED`, `CANCELLED`. In `NEEDS_REVIEW`, the reason must distinguish **not sent** from **delivery unknown**. Only a hold with a known unsent command can be confirmed. |
 | `executedBolusId`, `executedCarbsId` | Links to the actual `BS` and `CA` records: local IDs and Nightscout IDs, so the client can also see the links. |
 | `statusReason`, `executedAt` | Reason for a skip or failure and the time the plan ran. Used for notes in the history. |
 | `revision`, `isValid`, `ids` (NS) | Version for sync and conflict handling, with soft deletion as in other tables. |
@@ -60,7 +61,7 @@ Confirming the list opens one confirmation dialog with all times and doses. Acce
    - Local setup for tests: Nightscout and MongoDB in Docker Compose outside the repository, phone connected through `adb reverse tcp:1337 tcp:1337`, URL `http://127.0.0.1:1337` (already allowed by `network_security_config.xml`, no code change needed). Keep the access token and API secret out of the repository.
 2. `:core:nssdk`: add a `RemotePlannedTreatment` model and mapper (new files), with small changes in [RemoteTreatment.kt](core/nssdk/src/commonMain/kotlin/app/aaps/core/nssdk/remotemodel/RemoteTreatment.kt) and [TreatmentMapper.kt](core/nssdk/src/commonMain/kotlin/app/aaps/core/nssdk/mapper/TreatmentMapper.kt). Recognize `planned_treatment` **before** mapping bolus and carb records.
 3. `:plugins:sync`: receive plans in [NsIncomingDataProcessor.kt](plugins/sync/src/commonMain/kotlin/app/aaps/plugins/sync/nsclientV3/NsIncomingDataProcessor.kt), send them in [DataSyncSelectorV3.kt](plugins/sync/src/commonMain/kotlin/app/aaps/plugins/sync/nsclientV3/DataSyncSelectorV3.kt), and check how [LoadTreatmentsRunner.kt](plugins/sync/src/commonMain/kotlin/app/aaps/plugins/sync/nsclientV3/workers/LoadTreatmentsRunner.kt) handles future dates. Match records by `planId` so retries do not create duplicates.
-4. **Who controls the status:** only the master changes `status` and links to actual treatment records. The client can edit or delete an entry only while it is `PLANNED`. If a client change arrives after execution has started (`EXECUTING`/`EXECUTED`), the master rejects it, keeps its own state, and sends that state again. The client shows a message that the plan has already run.
+4. **Who controls the status:** only the master changes `status` and links to actual treatment records. The client can edit or delete an entry only while it is `PLANNED`. If a client change arrives after the plan is no longer editable, the master rejects it, keeps its state, and sends that state again. The client explains why the change was rejected. A caregiver with bolus permission can request **Skip** or confirm a manual-bolus hold, but the master checks the plan state, revision, deadline, and permission. A request is pending until the master confirms it; a late or rejected request is not shown as successful.
 5. Permissions: changing a plan on the client requires a caregiver role that allows boluses (`ClientRole`/`requiredRole`). The master checks this when it receives the change; hiding the button is not enough. Ignore and log changes from users without permission.
 
    **Stage 2 design:** A paired client sends signed create, edit, and delete requests through client control. The master checks the bolus role, limits, and revision before saving. Only the master publishes plan records. Clients verify the master's signature and reject older revisions.
@@ -69,37 +70,43 @@ Confirming the list opens one confirmation dialog with all times and doses. Acce
 
    Test the app against the local Nightscout server before using this feature on devices. The mock API tests do not replace that check.
 
-## 5. Scheduled Execution on the Patient's AAPS
+## 5. Android Scheduling and Simulated Execution
+
+Scheduling is Android-only. Put scheduling code in `androidMain` and its tests in `androidHostTest`. Do not implement or test scheduling on iOS or desktop. The existing shared Stage 3 screens and records are for planning only; they do not enable scheduling on any platform.
+
+Stage 4 uses a controlled clock, a fake executor with no pump access, and isolated treatment records. Do not enable live delivery or write simulated records to a user's treatment history. Simulation results do not settle the live safety decisions in section 7.
 
 ### 5.1 Scheduling
 
-- Add a `PlannedTreatmentScheduler` interface in `core:interfaces/commonMain`. The Android implementation goes in `androidMain` (new files): use `AlarmManager.setExactAndAllowWhileIdle` (as in `EatReminderWatch`) with a receiver that starts execution in `appScope`. As a backup, check for overdue plans on each run of [KeepAliveWorker.kt](implementation/src/androidMain/kotlin/app/aaps/implementation/receivers/KeepAliveWorker.kt) and at app startup. Add a one-line call in the existing file.
-- Add a `PlannedTreatmentCoordinator` class (`:implementation/commonMain`). It listens for `PT` changes in the database: set an alarm when a plan is added, reschedule it when a plan changes, and cancel it when a plan is deleted. Restore all alarms from the database after a restart or time zone change.
-- Run the scheduler only on the master (`config.APS`). AAPS Client does not schedule alarms. On iOS, until there is an equally reliable implementation, make it **clear that execution is unavailable** rather than letting it do nothing without notice (the project's KMP rule). Planning and viewing can still be available.
+- The `PlannedTreatmentScheduler` and `PlannedTreatmentCoordinator` run on the Android master only. AAPS Client does not schedule execution. The intended Android timer is an exact alarm; the [KeepAliveWorker.kt](implementation/src/androidMain/kotlin/app/aaps/implementation/receivers/KeepAliveWorker.kt) and startup checks are backups, not a guarantee of timing. Stage 4 must not connect these entry points to a real pump.
+- Set, reschedule, or cancel timers when the plan changes. After restart, restore eligible plans, but do not replay work whose command may already have been sent. A time zone change keeps the same confirmed moment and updates the local time shown on screen.
+- Block scheduled saving if the Android master cannot set exact alarms and explain how to restore permission. If permission is lost after saving, make the problem visible. Do not use the backup to execute while permission is missing. When permission returns, restore future plans only; do not catch up on entries missed during the gap.
+- Keep Stage 3 entries valid in the emulator for testing. If a live version is ever enabled, a previously saved entry whose confirmation said **no automatic delivery** needs fresh consent before it can schedule a dose.
 
-### 5.2 Execution (`PlannedTreatmentExecutor`, New File in `:implementation`)
+### 5.2 Timing, Holds, and Skip
 
-At `meal time − X min`:
+- Read the current plan and reject a stale revision, a deleted entry, or a plan that is not eligible. Claim it with an atomic revision check. Duplicate timers, duplicate confirmations, restarts, and a race with **Skip** must not send a second command.
+- The original deadline is **15 minutes after the scheduled bolus time**. Apply it when a new command would be sent, not just when the alarm fires. After the deadline, expire the plan and notify the user. A deadline crossing does not cancel an already sent command or justify sending it again.
+- Offer **Skip** five minutes ahead on the Android master and on a connected Android client. A missed reminder or offline client does not by itself block the plan in simulation. The confirmation must say the reminder is not guaranteed. A Skip request does not take effect until the master accepts it while the plan is still eligible. Tell the client if it was too late.
+- Hold a plan for review if a manual bolus is queued or running, or if the pump confirms that manual insulin was delivered in the **10 minutes before** the scheduled time. Do not replace the manual bolus. This hold means the scheduled command was **not sent**. The master or an authorized client can confirm that same plan once, subject to current safety checks and the original deadline. Show the planned amount, hold reason, known manual dose, and time remaining. Do not send from a notification tap. If the hold expires unconfirmed, record **neither insulin nor carbs**.
+- In the simulator, an SMB does not cancel a plan or put it into review. Do not interrupt the SMB or overlap pump commands. Model waiting for the pump to become free, then apply the checks and the original deadline. Test a plan that becomes eligible after the meal time but within the deadline. These are simulation cases, not approved live rules.
 
-1. Read the **current** version of the entry from the database. If it is deleted, has a different revision from the one used to set the alarm, or is no longer `PLANNED`, stop without taking action.
-2. Set `EXECUTING` in a transaction (compare and update by `revision`). If the app restarts during execution or the alarm fires twice, the second run does nothing, so the bolus is not delivered twice.
-3. Check the time window. If the scheduled bolus time was more than the allowed delay ago (proposed: 15 min, for example after the phone was off), **do not deliver** the overdue bolus. Set the status to `SKIPPED` and show a notification.
-4. Use the existing, audited [MasterActionExecutor](core/interfaces/src/commonMain/kotlin/app/aaps/core/interfaces/bolus/MasterActionExecutor.kt) path: `prepareBatch(listOf(BatchAction.Bolus(insulin = plannedInsulin, carbs = plannedCarbs, carbsTimeOffsetMinutes = minutes from now to mealTimestamp, recordOnly = false, timestamp = now, alarm = mealAlarm, ...)))`, then `confirm(...)` with a new source, `Sources.PlannedTreatment` (one line in `Sources.kt`). This path checks the operating mode (loop suspended, pump disconnected), applies bolus and carb limits, pauses SMB, uses the pump queue and `UserEntryLogger`, and raises an alarm on a pump error. Do not create a separate path to the pump.
-5. If `prepareBatch` returns `Error`/`NoAction` or `confirm` returns `NotAllowed`/`Cancelled`, set the status to `FAILED` with a reason and show a notification on the master. Sync the plan and its status to Nightscout so the caregiver can see it too. If the limits reduce the dose, deliver the reduced dose and note the change.
-6. After `onSuccess`, save `executedBolusId`/`executedCarbsId` (the `BS` and `CA` records created by the executor), `executedAt`, and `EXECUTED`. If carbs were recorded but the bolus failed, or vice versa, set `PARTIAL`. The actual `BS` and `CA` records sync to Nightscout as usual, and the plan sends an update with the links.
-7. Record carbs with the bolus, but use the future **meal time** as their timestamp, as with a positive time offset in the Carbs dialog. This lets COB and predictions account for the meal from the correct time.
+### 5.3 Safety Checks and Outcomes in Simulation
 
-### 5.3 Extra Safety Checks (To Be Confirmed in Section 7)
-
-- Show a notification on the master and client X minutes before the bolus, with a **Skip** button. It sets the status to `CANCELLED`, but only while the entry is still `PLANNED`.
-- Skip the bolus if BG is below the low threshold or is dropping fast. Do not record carbs automatically in this case. Show a notification asking the user to decide.
-- Log each execution, skip, and error through `UserEntryLogger` with `Sources.PlannedTreatment`.
+- For an insulin plan, use the existing APS freshness check and require a trend based on real readings with valid timestamps. A gap-filled sample or a default zero trend is not proof of a usable trend. Test a skip for missing, stale, invalid, or insufficient BG data. Test the configured low BG limit as well as the proposed simulator cases: BG below 65 mg/dL, or BG below 100 mg/dL and falling at least 5 mg/dL per minute. Respect the trend's units. These are simulator test cases, not live dosing rules.
+- If a BG check blocks the plan, or a safety limit reduces intended insulin to zero, record neither part and explain why. If a limit lowers the dose but the approved reduced amount is confirmed delivered, show both amounts. A profile change after saving does not silently alter the confirmed amount.
+- Record only verified outcomes and exact record IDs from the write path. [MasterActionExecutor](core/interfaces/src/commonMain/kotlin/app/aaps/core/interfaces/bolus/MasterActionExecutor.kt) reports a bolus stop request as a cancellation, not a success or proof of zero delivery. Its callback still does not carry the treatment IDs or distinguish all partial outcomes. Do not match by nearby timestamps. Any future live work must preserve the existing treatment path and its safety checks rather than invent a separate path to the pump.
+- Use `EXECUTED` when all approved parts are confirmed, `PARTIAL` when only part is confirmed, and `FAILED` when a failure is known and neither part was recorded. If a command may have been sent but the delivery result is unknown, use `NEEDS_REVIEW` and notify the user. Never retry that command. Only exact evidence can resolve the unknown outcome.
+- Use the planned **meal timestamp** for simulated carb records, including for a carbs-only plan. In simulation, test one carb record even if a command sent to the fake pump delivers a partial dose, delivers no insulin, or loses its reply. Keep the confirmed insulin amount or the unknown outcome visible separately. Do not log carbs when the plan was skipped by a safety check or its unconfirmed hold expired.
+- If the user already logged the carbs, allow an explicit link to that record instead of creating another. Flag a possible duplicate for review; do not silently merge records based on time or amount. Pass the optional meal alarm flag unchanged; a false flag must not schedule an eat reminder.
+- Surface skips, holds, and failures with a reason on the master and in synced plan status. Keep a log of decisions and outcomes. Keep simulator records separate from live treatment history and sync.
 
 ## 6. Treatment History and Graph
 
 - **Treatment history** (Insulin/Carbs): add plans to [BolusCarbsViewModel.kt](ui/src/commonMain/kotlin/app/aaps/ui/compose/treatments/viewmodels/BolusCarbsViewModel.kt) and [BolusCarbsScreen.kt](ui/src/commonMain/kotlin/app/aaps/ui/compose/treatments/BolusCarbsScreen.kt). Use a separate component in a new `PlannedTreatmentRow` file for the plan row.
   - `PLANNED`: a gray background or border using a theme color (new `plannedTreatment` color in `AapsTheme`), a **Planned** label, meal time, bolus time, grams, units, and X minutes. Provide **Edit** (opens the same form as the plan screen) and **Delete** on the master and on clients with permission.
   - `EXECUTED`/`PARTIAL`: show the actual `BS` and `CA` records in their usual colors, grouped with the plan as in `MealLink`. Give the group a "from plan" icon or outline and a **Plan completed** note. Show any differences between planned and delivered amounts, for example after a dose reduction. The plan can no longer be edited, but the actual records can still be edited as usual.
+  - `NEEDS_REVIEW`: show whether the scheduled dose was not sent or delivery is unknown. Show a confirmation action only for a confirmable hold that is still in time.
   - `FAILED`/`SKIPPED`/`CANCELLED`: a gray row with the reason.
   - Deleting a plan does not delete the actual treatment records.
 - **Graph**: add a layer for plan markers in [BgGraphCompose.kt](ui/src/commonMain/kotlin/app/aaps/ui/compose/overview/graphs/BgGraphCompose.kt) and [TreatmentBeltGraphCompose.kt](ui/src/commonMain/kotlin/app/aaps/ui/compose/overview/graphs/TreatmentBeltGraphCompose.kt). Put the drawing code in a new file and add only the call in the existing files.
@@ -108,17 +115,17 @@ At `meal time − X min`:
   - Do not rely on color alone. Use a different shape and label too.
 - The same history and graph views work in AAPS Client, which gets the plan and links through Nightscout.
 
-## 7. Decisions to Confirm Before Starting
+## 7. Scope Before Live Delivery
 
-| Question | Decision | Status |
-| --- | --- | --- |
-| Can an entry have only carbs or only insulin? | Yes. Set the missing part to 0 and skip that part when the plan runs. | Confirmed |
-| Should carbs be recorded at bolus time with a meal timestamp, or only at meal time? | At bolus time with the meal timestamp (as in the Carbs dialog with a time offset). This uses one operation and makes the meal visible to predictions right away. | Confirmed |
-| How late can a plan run? | 15 min. After that, set `SKIPPED` and show a notification without delivering insulin. | Confirmed |
-| Should the pre-bolus notification let the user skip the bolus? | Yes, 5 min before the bolus, on both the master and client. | Confirmed |
-| Should the bolus be skipped if BG is low? | Yes. If BG is below the low threshold in settings, do not deliver the bolus and show an urgent notification. | Confirmed |
-| Who can edit on the client? | A caregiver role that can request a bolus. | Confirmed |
-| Which Nightscout support is needed? | API v3 only, with no separate view in the Nightscout web dashboard. | Confirmed |
+The decisions in section 5 are enough to write the Android simulator tests. They do not authorize unattended delivery on a real pump. Before live delivery can be considered, review:
+
+- The BG and trend rules, the interaction between a fixed planned dose and insulin delivered by an SMB or recent correction, and safe spacing between nearby plans.
+- Delivery after meal time, when the app cannot tell whether the user already ate or took insulin for that meal.
+- When a planned meal may become an actual carb record. Logging carbs after partial, zero, or unknown delivery can affect COB and the loop and does not prove that the meal was eaten.
+- Consent and recovery when the master could not post the Skip reminder, exact scheduling permission was lost, or an older confirmation did not authorize delivery.
+- Verified outcomes from the existing treatment path, including exact record links, interruption or restart after the command was sent, and a clear way to review an unknown result without retrying it.
+
+Nightscout support remains API v3 only. Editing or confirming on a client requires a caregiver role that allows boluses. The master is the only authority for execution and results.
 
 ## 8. Implementation Order and Tests
 
@@ -128,11 +135,13 @@ At `meal time − X min`:
 | 1 | `PT` model, database, migration, `PersistenceLayer` | `commonTest`: validator (midnight, clock changes, X greater than the minutes since midnight at meal time, and boundary values) and entity mapping. Test that migration from the previous version keeps existing records. |
 | 2 | Nightscout sync | Mapper tests: round trip, invalid data, and no mapping to `carbs`/`insulin`. Processor tests: create, edit, and delete in both directions; duplicates; rejection of a client edit after `EXECUTING`; and missing permissions. |
 | 3 | Plan screen and menu | `PlanDayViewModel`: add, edit, and delete multiple entries; default of 10 min; `+`/`−`; alarm off by default and stays off when the user changes the time unless enabled manually; validation; and confirmation in one transaction. Test the order of the menu items. |
-| 4 | Scheduling and execution | `PlannedTreatmentExecutor` with a mock `MasterActionExecutor` and a controlled clock: success → `EXECUTED` with links; `mealAlarm` passed unchanged to `BatchAction.Bolus.alarm` (`false` → no alarm); deleted or changed plan → no bolus; duplicate alarm → **one** `confirm`; overdue beyond the allowed delay → `SKIPPED` without a bolus; `Error`/`NotAllowed`/`Cancelled` → `FAILED`; partial success → `PARTIAL`; low BG → no bolus; client → no scheduler. `PlannedTreatmentCoordinator`: set, reschedule, cancel, and restore alarms after a restart. Avoid `advanceUntilIdle()` for tasks that reschedule themselves. |
+| 4 | Android scheduler and simulated execution | Use a fake executor and a controlled clock. Test estimate updates and manual edits, missing profile, same-time conflicts, timer set/change/cancel/restore, permission loss and return, time zone changes, client without a scheduler, stale plans, duplicate alarms and confirmations, late Skip, holds and expiry, SMB and adjacent plans, BG and zero-dose guards, carb timestamp and de-duplication, alarm flag, and exact links for known, partial, and unknown outcomes. Verify the simulator cannot send real pump commands or write to live treatment history. Avoid `advanceUntilIdle()` for tasks that reschedule themselves. |
 | 5 | History and graph | ViewModel tests: grouping plans with actual records, status display, no duplicate markers, no plan editing after execution, and keeping actual records when a plan is deleted. |
 | 6 | Manual acceptance testing | Use two phones (AAPS + AAPS Client), a test Nightscout instance, and a **virtual pump**. Test a day with several meals, a plan changed from the client, loss of network, and a phone restart before a bolus. Do not test on a pump used for treatment. |
 
-Put logic tests in `commonTest` and Android-specific tests in the existing `androidHostTest` source sets. After each stage, run the tests for the changed modules. Before submitting, run the full CI suite from [unit-tests.yml](.github/workflows/unit-tests.yml) with `--continue`. Update `GraphScopeStabilityTest` and `prefs-schema.txt` if new bindings or settings are added. Run `compileKotlinIosArm64` for the changed KMP modules.
+Keep scheduling tests in `androidHostTest`, including the simulator tests. Do not add scheduling tests to `commonTest`, run them on iOS, or require an iOS build for Stage 4. For changes to the shared planning or sync code in other stages, use the normal module and CI checks from [unit-tests.yml](.github/workflows/unit-tests.yml). Update `GraphScopeStabilityTest` and `prefs-schema.txt` if new bindings or settings are added.
+
+The [Stage 4 Android host tests](implementation/src/androidHostTest/kotlin/app/aaps/implementation/plannedtreatment/PlannedTreatmentSimulatorTest.kt) use test-only timers, storage, and results. They exercise schedule changes, restart, Skip, duplicate alarms, the deadline, hold confirmation or expiry, and how known, partial, failed, and unknown outcomes appear. They do not test Android alarm delivery, a real database restart, pump outcomes, or live treatment writes.
 
 ## 9. Fork Maintenance Rules
 

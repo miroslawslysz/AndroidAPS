@@ -59,7 +59,7 @@ class CommandBolusTest : TestBaseWithProfile() {
 
     @Test
     fun `execute completes instead of clearing when the user stopped a bolus the driver reports as failed`() = runTest {
-        whenever(bolusProgressData.isStopPressed).thenReturn(true)
+        whenever(bolusProgressData.isStopPressed(BOLUS_GENERATION)).thenReturn(true)
         val pumpResult = PumpEnactResultObject(rh).success(false).enacted(false)
         val pump = mock<PumpWithConcentration> {
             on { deliverTreatment(info) } doReturn pumpResult
@@ -68,29 +68,46 @@ class CommandBolusTest : TestBaseWithProfile() {
 
         val result = newCommand().execute()
 
-        assertThat(result).isSameInstanceAs(pumpResult)
+        assertThat(result).isInstanceOf(CommandBolus.Stopped::class.java)
+        assertThat(result.success).isFalse()
         verify(bolusProgressData).completeAndAutoClear(BOLUS_GENERATION)
         verify(bolusProgressData, never()).clear(BOLUS_GENERATION)
     }
 
-    /**
-     * Carelevo, EOPatch and DanaR Korean report a user stop as success = false. The command used to clear the
-     * progress, which also cleared the stop flag, so the executor rang the delivery-failed alarm for every stop.
-     */
     @Test
-    fun `the stop flag is still set for the executor after a stopped bolus the driver reports as failed`() = runTest {
+    fun `a stop request travels with the result even when the pump reports success and progress clears`() = runTest {
         val progress = BolusProgressData(ch, backgroundScope)
         val generation = progress.start(insulin = 1.0, isSMB = false)
         val pump = mock<PumpWithConcentration> {
-            on { deliverTreatment(info) } doReturn PumpEnactResultObject(rh).success(false).enacted(false)
+            on { deliverTreatment(info) } doReturn PumpEnactResultObject(rh).success(true).enacted(true).bolusDelivered(0.4)
         }
         whenever(activePlugin.activePump).thenReturn(pump)
         val command = CommandBolus(aapsLogger, rh, activePlugin, pumpEnactResultProvider::invoke, progress, info, Command.CommandType.BOLUS, generation)
 
         progress.stopPressed()
-        command.execute()
+        val result = command.execute()
+        progress.clear()
 
-        assertThat(progress.isStopPressed).isTrue()
+        assertThat(result).isInstanceOf(CommandBolus.Stopped::class.java)
+        assertThat(result.success).isTrue()
+        assertThat(result.bolusDelivered).isEqualTo(0.4)
+    }
+
+    @Test
+    fun `a stop requested for a newer bolus is not attached to an older result`() = runTest {
+        val progress = BolusProgressData(ch, backgroundScope)
+        val generation = progress.start(insulin = 1.0, isSMB = false)
+        val pumpResult = PumpEnactResultObject(rh).success(true).enacted(true)
+        val pump = mock<PumpWithConcentration> {
+            on { deliverTreatment(info) } doReturn pumpResult
+        }
+        whenever(activePlugin.activePump).thenReturn(pump)
+        val command = CommandBolus(aapsLogger, rh, activePlugin, pumpEnactResultProvider::invoke, progress, info, Command.CommandType.BOLUS, generation)
+
+        progress.start(insulin = 2.0, isSMB = false)
+        progress.stopPressed()
+
+        assertThat(command.execute()).isSameInstanceAs(pumpResult)
     }
 
     @Test

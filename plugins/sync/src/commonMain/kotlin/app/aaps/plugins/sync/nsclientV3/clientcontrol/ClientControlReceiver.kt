@@ -69,7 +69,6 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlin.concurrent.Volatile
-import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 
@@ -723,18 +722,14 @@ class ClientControlReceiver(
     /**
      * Client confirmed a prepared bolus: deliver the parked dose matching [message.bolusId] EXACTLY once. A
      * re-sent commit finds the slot drained → NoPending → NoPendingBolus (no double-dose). A synchronous
-     * mode-gate rejection rides back through deliverError → ExecutionFailed. [asAdvisor] picks the correction-only path.
+     * mode-gate rejection is sent in the Done ack. `asAdvisor` picks the correction-only path.
      */
     private suspend fun onVerifiedBolusCommit(entry: AuthorizedClient, envelope: SignedEnvelope, message: ClientControlMessage.BolusCommit, now: Long): AckOutcome {
         authorizedRepository.bumpLastSeen(entry.clientId, envelope.counter, now)
-        // AtomicReference (not a plain captured var): the onError closure CAN, in the microscopic window between
-        // confirm() returning and syncDone.store(true), be invoked on the appScope thread — give the sync-path write a
-        // memory barrier so the read below can never miss it. (Same reason syncDone is an AtomicBoolean.)
-        val deliverError = AtomicReference<String?>(null)
-        // The onError closure fires BOTH synchronously (a mode-gate reject → feeds THIS command's Done ack) and later,
-        // asynchronously (the pump delivery failed — the outcome the Done ack couldn't wait for). After confirm() returns
-        // the synchronous phase is over, so any further failure is the async one: relay it as a late Delivery ack the
-        // client turns into its own alarm. (The master itself already alarms via the executor — phase 1a.)
+        // Store the failure and close the Done phase in one atomic state, so a racing callback is not lost.
+        val commit = AtomicReference<BolusCommitState>(BolusCommitState.Pending())
+        // Before Done, include the failure in the reply. Later, send a Delivery ack so the client can show
+        // the result with or without an alarm, according to the reason.
         // Arm the progress mirror to THIS client BEFORE delivery starts (the executor only sees Sources.NSClient,
         // not the clientId). Disarmed below if nothing was parked, on the terminal frame by the observer, and in
         // the onError path if delivery fails before any frame streamed (so a stale arm can't mirror a later bolus).
@@ -749,20 +744,22 @@ class ClientControlReceiver(
         // bolus already delivering on the master (which would otherwise be mis-shown on the client's dialog).
         progressArmedGeneration = bolusProgressData.currentGeneration
         progressClientId.store(entry.clientId)
-        val syncDone = AtomicBoolean(false)
         val result = masterActionExecutor.confirm(message.bolusId, Sources.NSClient, { failure ->
             // Delivery failed. If no frame ever streamed for this arm (the bolus never started — e.g. the master was
             // already bolusing, so the queue rejected this one), disarm now so a LATER unrelated master bolus isn't
             // mirrored to this client during the remaining arm-TTL. Skip if it IS streaming (its terminal Cleared
             // frame disarms instead); compareAndSet so a newer commit's arm is never clobbered (fires sync OR async).
             if (!progressDelivering) progressClientId.compareAndSet(entry.clientId, null)
-            // The reason travels with the late ack: a command dropped on purpose must not ring the client's alarm,
-            // and this callback is the only place that knows — by now confirm() has long returned.
-            val reason = if (failure.cancelled) FailureReason.Cancelled else FailureReason.ExecutionFailed
-            if (syncDone.load()) appScope.launch { writeDeliveryFailureAck(entry, envelope.counter, failure.comment, reason) }
-            else deliverError.store(failure.comment)
+            while (true) {
+                val pending = commit.load() as? BolusCommitState.Pending
+                if (pending == null) {
+                    appScope.launch { writeDeliveryFailureAck(entry, envelope.counter, failure.comment, failure.deliveryReason()) }
+                    break
+                }
+                if (commit.compareAndSet(pending, BolusCommitState.Pending(failure))) break
+            }
         }, message.asAdvisor, correctionU = message.correctionU, caller = entry.caller)
-        syncDone.store(true)
+        val failure = (commit.exchange(BolusCommitState.Finished) as? BolusCommitState.Pending)?.failure
         val delivered = result is MasterActionExecutor.ConfirmResult.Delivered
         if (!delivered) progressClientId.store(null) // NoPending / NotAllowed / Cancelled → nothing starts → don't mirror a future bolus to this client
         val outcome = when (result) {
@@ -772,17 +769,25 @@ class ClientControlReceiver(
             MasterActionExecutor.ConfirmResult.Cancelled  -> "cancelled"
         }
         nsClientRepository.addLog("◄ CLIENTCTL", "bolus.commit id=${message.bolusId}${if (message.asAdvisor) " advisor" else ""} from ${entry.name}: $outcome")
-        val err = deliverError.load()
         return when {
             result is MasterActionExecutor.ConfirmResult.NoPending -> AckOutcome(AckStatus.Failed, FailureReason.NoPendingBolus.name)
             // The role was lowered between prepare and commit: refused, like at the gate.
             result is MasterActionExecutor.ConfirmResult.NotAllowed -> AckOutcome(AckStatus.Failed, FailureReason.NotAllowedForRole.name)
             // Dropped from the queue on purpose (a settings import on the master). The client must show the plain
             // "cancelled" message, not the delivery alarm — so the reason travels, not the generic failure.
-            result is MasterActionExecutor.ConfirmResult.Cancelled -> AckOutcome(AckStatus.Failed, FailureReason.Cancelled.name, err)
-            err != null                                           -> AckOutcome(AckStatus.Failed, FailureReason.ExecutionFailed.name, err)
+            result is MasterActionExecutor.ConfirmResult.Cancelled -> AckOutcome(AckStatus.Failed, FailureReason.Cancelled.name, failure?.comment)
+            failure != null                                       -> AckOutcome(AckStatus.Failed, failure.deliveryReason().name, failure.comment)
             else                                                  -> AckOutcome(AckStatus.Ok, null)
         }
+    }
+
+    private fun MasterActionExecutor.Failure.deliveryReason() =
+        if (cancelled) FailureReason.Cancelled else FailureReason.ExecutionFailed
+
+    private sealed interface BolusCommitState {
+
+        data class Pending(val failure: MasterActionExecutor.Failure? = null) : BolusCommitState
+        data object Finished : BolusCommitState
     }
 
     /**

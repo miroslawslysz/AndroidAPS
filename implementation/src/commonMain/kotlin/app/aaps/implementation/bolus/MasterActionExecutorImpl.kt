@@ -40,13 +40,13 @@ import app.aaps.core.interfaces.profile.Profile
 import app.aaps.core.interfaces.profile.ProfileFunction
 import app.aaps.core.interfaces.profile.ProfileRepository
 import app.aaps.core.interfaces.profile.ProfileUtil
-import app.aaps.core.interfaces.pump.BolusProgressData
 import app.aaps.core.interfaces.pump.DetailedBolusInfo
 import app.aaps.core.interfaces.pump.ECarbs
 import app.aaps.core.interfaces.pump.PumpSync
 import app.aaps.core.interfaces.queue.Command
 import app.aaps.core.interfaces.queue.CommandQueue
 import app.aaps.core.interfaces.queue.SmbPause
+import app.aaps.implementation.queue.commands.CommandBolus.Stopped
 import app.aaps.core.interfaces.resources.TextResolver
 import app.aaps.core.interfaces.utils.DateUtil
 import app.aaps.core.interfaces.utils.DecimalFormatter
@@ -101,7 +101,6 @@ class MasterActionExecutorImpl(
     private val profileUtil: ProfileUtil,
     private val automation: Automation,
     private val notificationManager: NotificationManager,
-    private val bolusProgressData: BolusProgressData,
     // Plain CoroutineScope, the same object as @ApplicationScope:
     // AppCoroutineBindings.unqualifiedAppScope binds the very same scope without it.
     private val appScope: CoroutineScope,
@@ -827,9 +826,7 @@ class MasterActionExecutorImpl(
                 totalInsulin = correctedInsulin  // actual delivered amount (already coerced ≥ 0)
             )
         else p.bcr
-        // The "time to eat" timer counts from the end of the bolus, as it did in 3.x: with a slow pump the
-        // delivery takes minutes. It is not started when the bolus fails; it is when the user stopped the bolus,
-        // because part of the insulin is in and the carbs are recorded.
+        // The "time to eat" timer counts from successful completion, not from the start of delivery.
         val eCarbs = if (carbs2 > 0) ECarbs(carbs2, eventTime, duration, eCarbsDelay) else null
         val eCarbsWithBolus = eCarbsWithBolus(correctedInsulin, eCarbs)
         executeWizardBolus(
@@ -1579,7 +1576,9 @@ class MasterActionExecutorImpl(
         detailedBolusInfo.eCarbs?.let { uel.log(action = eCarbsAction(it.durationHours), source = source, note = detailedBolusInfo.notes, listValues = eCarbsUelValues(it)) }
         appScope.launch {
             val result = commandQueue.bolus(detailedBolusInfo)
-            if (!result.success && !bolusProgressData.isStopPressed) {
+            if (result is Stopped) {
+                onError(MasterActionExecutor.Failure(rh.gs(CoreUiStrings.bolus_stop_requested_check_history), cancelled = true))
+            } else if (!result.success) {
                 // Async delivery failure: the entry dialog is long gone, so surface it here — the single, reliable
                 // master-side message for EVERY bolus path, regardless of which UI started it. SMB stays silent
                 // (the loop self-corrects next cycle). onError still fires so the initiating transport relays too
